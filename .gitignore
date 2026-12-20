@@ -55,7 +55,9 @@ cad/step/
 cad/stl/
 Inventor/OldVersions/
 
-# --- OS metadata ---
+# --- OS metadata & Cloud Sync temp ---
 .DS_Store
 Thumbs.db
 desktop.ini
+.tmp.driveupload/
+.tmp.drivedownload/
