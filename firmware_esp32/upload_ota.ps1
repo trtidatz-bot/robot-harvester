@@ -15,6 +15,7 @@ param(
     [int]$OtaPort = 3232,
     [int]$HostPort = 3232,
     [string]$Auth = "",
+    [switch]$UsbFirstTime,
     [switch]$SkipBuildCheck
 )
 
@@ -27,20 +28,76 @@ if (-not [string]::IsNullOrWhiteSpace($RpiIp)) {
     $RpiUrl = "http://$($RpiIp.Trim()):5000"
 }
 
-# 1. Tim PlatformIO CLI (pio)
+# 1. Tim PlatformIO CLI (pio.exe trong PATH, PlatformIO venv, Python Scripts, hoac python -m platformio)
+$PioExe = $null
+$PioPrefixArgs = @()
+
 $PioCmd = Get-Command pio -ErrorAction SilentlyContinue
 if ($null -ne $PioCmd) {
     $PioExe = $PioCmd.Source
 } else {
-    $FallbackPio = Join-Path $env:USERPROFILE ".platformio\penv\Scripts\pio.exe"
-    if (Test-Path $FallbackPio) {
-        $PioExe = $FallbackPio
-    } else {
-        Write-Host "[LOI] Khong tim thay PlatformIO CLI ('pio')." -ForegroundColor Red
-        Write-Host "  -> Cai PlatformIO IDE trong VS Code hoac chay:" -ForegroundColor Yellow
-        Write-Host "     python -m pip install -U platformio" -ForegroundColor Yellow
+    $CandidatePaths = @(
+        (Join-Path $env:USERPROFILE ".platformio\penv\Scripts\pio.exe")
+    )
+    $PyCmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($null -ne $PyCmd) {
+        try {
+            $PyScripts = (& $PyCmd.Source -c "import sysconfig; print(sysconfig.get_path('scripts'))" 2>$null | Out-String).Trim()
+            if (-not [string]::IsNullOrWhiteSpace($PyScripts)) {
+                $CandidatePaths += (Join-Path $PyScripts "pio.exe")
+            }
+        } catch { }
+    }
+    $PyRoot = Join-Path $env:LOCALAPPDATA "Programs\Python"
+    if (Test-Path $PyRoot) {
+        Get-ChildItem -Path $PyRoot -Directory -ErrorAction SilentlyContinue | ForEach-Object {
+            $CandidatePaths += (Join-Path $_.FullName "Scripts\pio.exe")
+        }
+    }
+    foreach ($cand in $CandidatePaths) {
+        if (Test-Path $cand) {
+            $PioExe = $cand
+            break
+        }
+    }
+    if ([string]::IsNullOrWhiteSpace($PioExe) -and $null -ne $PyCmd) {
+        & $PyCmd.Source -m platformio --version *> $null
+        if ($LASTEXITCODE -eq 0) {
+            $PioExe = $PyCmd.Source
+            $PioPrefixArgs = @("-m", "platformio")
+        }
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($PioExe)) {
+    Write-Host "[LOI] Khong tim thay PlatformIO CLI ('pio')." -ForegroundColor Red
+    Write-Host "  -> Cai PlatformIO IDE trong VS Code hoac chay:" -ForegroundColor Yellow
+    Write-Host "     python -m pip install -U platformio" -ForegroundColor Yellow
+    exit 1
+}
+
+# 1b. Che do nap moi lan dau qua cap USB-C COM/UART
+if ($UsbFirstTime) {
+    Write-Host "[USB] Che do nap moi lan dau cho ESP32-S3 qua cong USB-C 'COM / UART'..." -ForegroundColor Cyan
+    if (-not (Test-Path (Join-Path $FwDir "include\ota_secrets.h"))) {
+        Write-Host "  [LUU Y] Chua co 'include\ota_secrets.h' -> hay chay 'setup_wifi_esp32.ps1' truoc de dien Wi-Fi/Hotspot 2.4 GHz." -ForegroundColor Yellow
+    }
+    $Ports = [System.IO.Ports.SerialPort]::GetPortNames()
+    if (-not $Ports -or $Ports.Count -eq 0) {
+        Write-Host "[LOI] Chua phat hien bo ESP32-S3 nao tren cong USB/COM." -ForegroundColor Red
+        Write-Host "  -> Cam cap du lieu vao cong USB-C ghi 'COM' (hoac 'UART') tren ESP32-S3-DevKitC-1 roi chay lai." -ForegroundColor Yellow
         exit 1
     }
+    Write-Host ("  -> Cong COM phat hien: " + ($Ports -join ", ")) -ForegroundColor Green
+    & $PioExe @PioPrefixArgs run -e esp32s3 -t upload
+    $UsbExit = $LASTEXITCODE
+    if ($UsbExit -ne 0) {
+        Write-Host "[LOI] Nap USB lan dau that bai (exit=$UsbExit). Kiem tra cap du lieu & cong 'COM'." -ForegroundColor Red
+        exit $UsbExit
+    }
+    Write-Host ""
+    Write-Host "HOAN TAT NAP MOI LAN DAU! Tu lan sau ban co the rut cap va dung upload_ota.ps1 (khong day)." -ForegroundColor Green
+    exit 0
 }
 
 # 2. Tu dong do IP ESP32 qua RPi Dashboard neu chua truyen -TargetIp
@@ -111,7 +168,7 @@ if (-not [string]::IsNullOrWhiteSpace($Auth) -or $ResolvedPort -ne 3232 -or $Hos
 
 Write-Host "[3/3] Dang nap OTA toi $ResolvedTarget (port=$ResolvedPort, host_port=$HostPort)..." -ForegroundColor Cyan
 try {
-    & $PioExe run -e esp32s3_ota -t upload --upload-port $ResolvedTarget
+    & $PioExe @PioPrefixArgs run -e esp32s3_ota -t upload --upload-port $ResolvedTarget
     $UploadExit = $LASTEXITCODE
 } finally {
     if ($ChangedUploadFlags) {

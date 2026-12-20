@@ -2,6 +2,7 @@
 
 #include <Arduino.h>
 #include <ArduinoOTA.h>
+#include <Update.h>
 #include <WiFi.h>
 #include <string.h>
 
@@ -227,7 +228,11 @@ void otaManagerInit(OtaStartCallback onOtaStart) {
 
   ArduinoOTA.onStart([]() {
     if (g_matchActiveCached) {
-      ArduinoOTA.abort();
+      Update.abort();
+      if (g_otaInitialized) {
+        ArduinoOTA.end();
+        g_otaInitialized = false;
+      }
       return;
     }
     g_otaUpdating = true;
@@ -267,6 +272,10 @@ bool otaManagerUpdate(uint32_t nowMs, bool matchActive) {
     // Hard-lock OTA and disable SoftAP rescue immediately when match starts.
     if (matchJustLocked) {
       g_otaUpdating = false;
+      if (g_otaInitialized) {
+        ArduinoOTA.end();
+        g_otaInitialized = false;
+      }
       stopApIfActive();
     }
     const EspNetStatusPayload cur = otaManagerGetNetStatus(true);
@@ -284,12 +293,12 @@ bool otaManagerUpdate(uint32_t nowMs, bool matchActive) {
       g_failedSinceApCount = 0;
       stopApIfActive();
       WiFi.setSleep(false);
-      ensureArduinoOtaStarted();
       Serial.printf("[OTA] WiFi OK: profile #%d IP=%s RSSI=%ddBm\n",
                     static_cast<int>(g_activeProfileIdx),
                     WiFi.localIP().toString().c_str(),
                     static_cast<int>(WiFi.RSSI()));
     }
+    ensureArduinoOtaStarted();
     ArduinoOTA.handle();
   } else {
     // STA is not connected right now.
@@ -304,6 +313,7 @@ bool otaManagerUpdate(uint32_t nowMs, bool matchActive) {
 
     if (g_phase == NetPhase::AP_FALLBACK) {
       // Serve OTA over SoftAP rescue while periodically retrying STA in background.
+      ensureArduinoOtaStarted();
       ArduinoOTA.handle();
       if (validCount > 0 && (nowMs - g_lastBgStaAttemptMs >= kApBackgroundRetryMs)) {
         startNextStaAttempt(nowMs, true);

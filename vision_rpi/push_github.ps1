@@ -26,8 +26,25 @@ if (-not [string]::IsNullOrWhiteSpace($RpiIp)) {
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
 
-# 1. Kiem tra git co san tren Windows
-if (-not (Get-Command git -ErrorAction SilentlyContinue)) {
+# 1. Tim git tren Windows (tu dong do PATH va cac thu muc cai dat mac dinh)
+$GitExe = $null
+$GitCmd = Get-Command git -ErrorAction SilentlyContinue
+if ($null -ne $GitCmd) {
+    $GitExe = $GitCmd.Source
+} else {
+    $GitCandidates = @(
+        "C:\Program Files\Git\cmd\git.exe",
+        "C:\Program Files (x86)\Git\cmd\git.exe",
+        (Join-Path $env:LOCALAPPDATA "Programs\Git\cmd\git.exe")
+    )
+    foreach ($cand in $GitCandidates) {
+        if (Test-Path $cand) {
+            $GitExe = $cand
+            break
+        }
+    }
+}
+if ([string]::IsNullOrWhiteSpace($GitExe)) {
     Write-Host "[LOI] May Windows chua cai dat 'git' (hoac chua co trong PATH)." -ForegroundColor Red
     Write-Host "  -> Cai nhanh bang PowerShell: winget install --id Git.Git -e" -ForegroundColor Yellow
     exit 1
@@ -41,25 +58,25 @@ if (-not (Test-Path (Join-Path $RepoRoot ".git"))) {
         exit 1
     }
     Write-Host "[1/4] Khoi tao Git repo (nhanh '$Branch') & gan remote '$Remote'..." -ForegroundColor Cyan
-    git init -b $Branch
+    & $GitExe init -b $Branch
     if ($LASTEXITCODE -ne 0) { throw "git init that bai." }
-    git remote add $Remote $RepoUrl
+    & $GitExe remote add $Remote $RepoUrl
     if ($LASTEXITCODE -ne 0) { throw "git remote add that bai." }
 } elseif (-not [string]::IsNullOrWhiteSpace($RepoUrl)) {
-    git remote get-url $Remote 2>$null | Out-Null
+    & $GitExe remote get-url $Remote 2>$null | Out-Null
     if ($LASTEXITCODE -eq 0) {
-        git remote set-url $Remote $RepoUrl
+        & $GitExe remote set-url $Remote $RepoUrl
     } else {
-        git remote add $Remote $RepoUrl
+        & $GitExe remote add $Remote $RepoUrl
     }
 }
 
 # 3. Stage & commit thay doi (neu co)
 Write-Host "[2/4] Kiem tra & commit thay doi tai '$RepoRoot'..." -ForegroundColor Cyan
-git add -A
-$StatusLines = git status --porcelain
+& $GitExe add -A
+$StatusLines = & $GitExe status --porcelain
 if ($StatusLines) {
-    git commit -m $Message
+    & $GitExe commit -m $Message
     if ($LASTEXITCODE -ne 0) { throw "git commit that bai." }
 } else {
     Write-Host "  -> Khong co thay doi moi can commit." -ForegroundColor DarkGray
@@ -67,7 +84,7 @@ if ($StatusLines) {
 
 # 4. Push len GitHub
 Write-Host "[3/4] Day code len GitHub ($Remote/$Branch)..." -ForegroundColor Cyan
-git push -u $Remote $Branch
+& $GitExe push -u $Remote $Branch
 if ($LASTEXITCODE -ne 0) { throw "git push that bai. Kiem tra quyen truy cap GitHub / RepoUrl." }
 
 # 5. Tuy chon: kich RPi tu dong keo code qua Web API (khong can mo SSH)
