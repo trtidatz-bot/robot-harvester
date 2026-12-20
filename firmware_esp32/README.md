@@ -50,14 +50,38 @@ firmware_esp32/
   - `PIN_STEP_EN (GPIO48)` luôn kéo `HIGH` khi boot và khi chốt E-Stop.
   - Khóa cứng `MAX_DRIVE_PWM_RATIO = 0.80f` (`<= 80%`) ở tầng xuất PWM cuối cùng cho `2× JGB37-520` (12V) chạy từ nguồn 4S (`14.8V`).
 
-## 4. Hướng dẫn cắm linh kiện & Test nhanh ngay (Plug-and-Play)
-Mọi cảm biến/công tắc chưa gắn (`MPU6050`, `3× KW12-3`, `RPi UART1`) đều tự động bỏ qua an toàn khi test bo trần, không treo vòng `loop()` và không chốt E-Stop giả:
-1. **Nạp & mở Serial Monitor (`115200 bps` trên `UART0`):**
-   ```bash
+## 4. Quy trình nạp firmware (Zero-USB qua Wi-Fi / Hotspot + ArduinoOTA)
+
+### 4.1. Nạp mồi lần đầu duy nhất qua USB-C `COM / UART`
+1. Sao chép `include/ota_secrets.h.example` → `include/ota_secrets.h` (đã nằm trong `.gitignore`) và điền các mạng **Wi-Fi / Hotspot 2.4 GHz** theo thứ tự ưu tiên + `OTA_PASSWORD`.
+2. (Tùy chọn) Sao chép `ota_local.ini.example` → `ota_local.ini` (gitignored) nếu muốn lưu IP & `--auth` cố định.
+3. Cắm cáp vào cổng USB-C **`COM / UART`** (tuyệt đối không cắm cổng `USB` OTG):
+   ```powershell
    cd firmware_esp32
-   pio run -t upload
+   pio run -e esp32s3 -t upload
    pio device monitor -b 115200
    ```
+   *(Phân vùng mặc định đã nâng lên `default_8MB.csv` khớp module N8R2 8MB Flash, cho 2 slot OTA rộng rãi và tự xác nhận firmware hợp lệ sau `5s` chạy ổn định để hỗ trợ rollback.)*
+
+### 4.2. Các lần cập nhật sau: nạp 100% không dây (`ArduinoOTA`)
+- **Tự động lấy IP sống từ RPi Dashboard (tránh lỗi mDNS `.local` trên Hotspot):**
+  ```powershell
+  powershell -ExecutionPolicy Bypass -File .\firmware_esp32\upload_ota.ps1
+  # Hoặc khi Hotspot không phân giải được thha.local:
+  powershell -ExecutionPolicy Bypass -File .\firmware_esp32\upload_ota.ps1 -RpiIp 192.168.137.20
+  # Hoặc nạp trực tiếp bằng IP / SoftAP cứu hộ (192.168.4.1):
+  powershell -ExecutionPolicy Bypass -File .\firmware_esp32\upload_ota.ps1 -TargetIp 192.168.4.1
+  ```
+- **Lưu ý an toàn & thực chiến Hotspot:**
+  - ESP32-S3 **chỉ hỗ trợ Wi-Fi `2.4 GHz`** (iPhone bật *Maximize Compatibility*, Android chọn `2.4 GHz`).
+  - `ota_manager` tự xoay profile Wi-Fi non-blocking (không `delay()`, không `WiFi.scanNetworks()`); nếu không bắt được mạng nào trong `STANDBY` sẽ tự bật **SoftAP cứu hộ** `ESP32-Harvester-OTA` (`192.168.4.1`) và **tự tắt ngay lập tức** khi bấm `LA16-11 Start` (`match_active == 1`).
+  - Trạng thái Wi-Fi, IPv4, RSSI và cờ OTA được gửi lên RPi qua gói `0x23 MSG_NET_STATUS` (`10B`, `0.5 Hz` / khi đổi trạng thái) và hiển thị tại `http://thha.local:5000/` (`GET /api/system/network`).
+  - Trên Windows, chuyển Network Profile của Hotspot sang **Private** để tường lửa không chặn port ngược `3232`.
+
+## 5. Hướng dẫn cắm linh kiện & Test nhanh ngay (Plug-and-Play)
+Mọi cảm biến/công tắc chưa gắn (`MPU6050`, `3× KW12-3`, `RPi UART1`) đều tự động bỏ qua an toàn khi test bo trần, không treo vòng `loop()` và không chốt E-Stop giả:
+1. **Kiểm tra trạng thái & Wi-Fi/OTA trên Serial Monitor (`115200 bps`):**
+   - Gõ `P` để xem toàn bộ trạng thái robot, `W` để in `state`, `flags`, `IP`, `RSSI`, `profile`, `port`.
 2. **Test Start & Reset `STANDBY`:**
    - Nhấn nút `LA16-11` (`GPIO0`) → `match=1`, bộ đếm giây chạy (`P` trên Serial Monitor để xem trạng thái).
    - Nhấn giữ `LA16-11` `>= 3s` (hoặc gõ `R` trên Serial Monitor) → quay lại `STANDBY`.

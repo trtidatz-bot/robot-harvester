@@ -13,10 +13,15 @@ param(
     [string]$Remote = "origin",
     [string]$RepoUrl = "",
     [switch]$TriggerRpi,
-    [string]$RpiUrl = "http://thha.local:5000"
+    [string]$RpiUrl = "http://thha.local:5000",
+    [string]$RpiIp = ""
 )
 
 $ErrorActionPreference = "Stop"
+
+if (-not [string]::IsNullOrWhiteSpace($RpiIp)) {
+    $RpiUrl = "http://$($RpiIp.Trim()):5000"
+}
 
 $RepoRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $RepoRoot
@@ -71,10 +76,26 @@ if ($TriggerRpi) {
     Write-Host "[4/4] Gui yeu cau dong bo toi RPi: $SyncEndpoint ..." -ForegroundColor Cyan
     try {
         $Resp = Invoke-RestMethod -Method Post -Uri $SyncEndpoint -ContentType "application/json" -Body "{}" -TimeoutSec 30
-        Write-Host ("  -> Ket qua RPi: " + ($Resp | ConvertTo-Json -Compress)) -ForegroundColor Green
+        $GitInfo = $Resp.git_status
+        if ($null -ne $GitInfo -and $GitInfo.is_git_repo) {
+            $Br = if ($GitInfo.branch) { $GitInfo.branch } else { $Branch }
+            $Sha = if ($GitInfo.commit_short) { $GitInfo.commit_short } else { "?" }
+            Write-Host ("  -> Ket qua RPi: $Br@$Sha | updated=$($Resp.updated) | restarting=$($Resp.restarting)") -ForegroundColor Green
+        } else {
+            Write-Host ("  -> Ket qua RPi: " + ($Resp | ConvertTo-Json -Compress)) -ForegroundColor Green
+        }
     } catch {
-        Write-Host "[CANH BAO] Push GitHub thanh cong, nhung khong kich duoc RPi tu dong: $($_.Exception.Message)" -ForegroundColor Yellow
-        Write-Host "  -> Co the bam nut 'Dong bo GitHub' tren $RpiUrl hoac chay: bash ~/robot_harvester/vision_rpi/sync_github.sh" -ForegroundColor Yellow
+        $StatusCode = $null
+        if ($null -ne $_.Exception.Response -and $null -ne $_.Exception.Response.StatusCode) {
+            try { $StatusCode = [int]$_.Exception.Response.StatusCode.value__ } catch { $StatusCode = $null }
+        }
+        if ($StatusCode -eq 403) {
+            Write-Host "[KHOA AN TOAN] Push GitHub thanh cong, nhung RPi tu choi dong bo (HTTP 403: match_active == 1)." -ForegroundColor Yellow
+            Write-Host "  -> Cho ket thuc tran / reset STANDBY roi bam 'Dong bo GitHub' tren $RpiUrl." -ForegroundColor Yellow
+        } else {
+            Write-Host "[CANH BAO] Push GitHub thanh cong, nhung khong kich duoc RPi tu dong: $($_.Exception.Message)" -ForegroundColor Yellow
+            Write-Host "  -> Neu Hotspot khong phan giai duoc mDNS, dung -RpiIp <IP_RPI> hoac bam 'Dong bo GitHub' tren $RpiUrl." -ForegroundColor Yellow
+        }
     }
 } else {
     Write-Host "[4/4] Bo qua kich RPi tu dong (them -TriggerRpi neu muon RPi keo code ngay)." -ForegroundColor DarkGray

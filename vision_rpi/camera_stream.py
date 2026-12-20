@@ -306,6 +306,7 @@ _INDEX_HTML = """<!DOCTYPE html>
       <span id="b-cam1" class="badge">CAM1: INIT</span>
       <span id="b-cam2" class="badge">CAM2: INIT</span>
       <span id="b-uart" class="badge">UART1: WAIT</span>
+      <span id="b-ota" class="badge">ESP32 OTA: WAIT</span>
       <span id="b-match" class="badge ok">LA16-11: STANDBY</span>
       <span id="b-estop" class="badge ok">E-STOP: OK</span>
     </div>
@@ -405,6 +406,7 @@ _INDEX_HTML = """<!DOCTYPE html>
     <a href="/api/apriltags" target="_blank">/api/apriltags</a> &bull;
     <a href="/api/qr" target="_blank">/api/qr</a> &bull;
     <a href="/api/system/git-status" target="_blank">/api/system/git-status</a> &bull;
+    <a href="/api/system/network" target="_blank">/api/system/network</a> &bull;
     <a href="/snapshot_targets" target="_blank">/snapshot_targets</a> &bull;
     <a href="/snapshot_apriltag" target="_blank">/snapshot_apriltag</a> &bull;
     <a href="/snapshot_apriltag?format=jpg" target="_blank">Still 1280x720 JPG</a> &bull;
@@ -688,6 +690,30 @@ _INDEX_HTML = """<!DOCTYPE html>
         const imu = s.imu_odom;
 
         applySafetyLock(Boolean(saf.match_active), saf.match_elapsed_s || 0, Boolean(saf.estop_latched));
+        const bOta = document.getElementById("b-ota");
+        if (bOta) {
+          const net = s.esp_net || null;
+          if (!net) {
+            bOta.className = "badge";
+            bOta.textContent = "ESP32 OTA: WAIT";
+          } else if (net.ota_locked_match) {
+            bOta.className = "badge fail";
+            bOta.textContent = "ESP32 OTA: LOCKED (MATCH)";
+          } else if (net.wifi_state_name === "OTA_IN_PROGRESS") {
+            bOta.className = "badge warn";
+            bOta.textContent = "ESP32 OTA: FLASHING...";
+          } else if (net.ota_ready && net.ip) {
+            bOta.className = "badge ok";
+            const apTag = net.ap_rescue_active ? " AP" : "";
+            bOta.textContent = "ESP32 OTA: " + net.ip + ":" + (net.ota_port || 3232) + apTag;
+          } else if (net.wifi_state_name === "CONNECTING") {
+            bOta.className = "badge warn";
+            bOta.textContent = "ESP32 OTA: WIFI...";
+          } else {
+            bOta.className = "badge";
+            bOta.textContent = "ESP32 OTA: WAIT";
+          }
+        }
         document.getElementById("ind-cfg").textContent =
           (cfg.cruise_speed_mm_s ?? 250) + " mm/s | " +
           (cfg.max_pwm_pct ?? 80) + "% | " +
@@ -1647,6 +1673,7 @@ def _build_sensors_payload(
     return {
         "imu_odom": imu,
         "esp_telemetry": esp,
+        "esp_net": uart_info.get("esp_net"),
         "drive_config": drive_cfg,
         "safety": {
             "estop_latched": estop_latched,
@@ -1854,6 +1881,108 @@ def run_github_sync(
         _GIT_SYNC_LOCK.release()
 
 
+def get_rpi_network_info() -> dict[str, Any]:
+    """Lấy thông tin mạng hiện tại của RPi 4B (non-blocking, an toàn trên cả Linux/Windows)."""
+    try:
+        hostname = socket.gethostname() or "thha"
+    except OSError:
+        hostname = "thha"
+
+    ipv4 = "127.0.0.1"
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.settimeout(0.2)
+            sock.connect(("8.8.8.8", 80))
+            candidate = sock.getsockname()[0]
+            if candidate:
+                ipv4 = candidate
+    except OSError:
+        pass
+
+    ssid: Optional[str] = None
+    if os.name == "posix":
+        for cmd in (
+            ["iwgetid", "-r"],
+            ["nmcli", "-t", "-f", "active,ssid", "dev", "wifi"],
+        ):
+            try:
+                proc = subprocess.run(
+                    cmd,
+                    capture_output=True,
+                    text=True,
+                    timeout=1.5,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout:
+                    if cmd[0] == "iwgetid":
+                        val = proc.stdout.strip()
+                        if val:
+                            ssid = val
+                            break
+                    else:
+                        for line in proc.stdout.splitlines():
+                            if line.startswith("yes:"):
+                                val = line.split(":", 1)[1].strip()
+                                if val:
+                                    ssid = val
+                                    break
+                        if ssid:
+                            break
+            except (OSError, subprocess.SubprocessError):
+                continue
+
+    mdns = f"{hostname}.local" if not hostname.endswith(".local") else hostname
+    return {
+        "hostname": hostname,
+        "mdns": mdns,
+        "ipv4": ipv4,
+        "ssid": ssid,
+        "dashboard_url": f"http://{ipv4}:5000/" if ipv4 != "127.0.0.1" else f"http://{mdns}:5000/",
+    }
+
+
+def _build_network_payload(
+    uart_reporter: UartHealthReporter,
+    state_provider: Optional[Callable[[], dict[str, Any]]] = None,
+    git_status_provider: Optional[Callable[[], dict[str, Any]]] = None,
+) -> dict[str, Any]:
+    """Tổng hợp thông tin mạng Read-Only cho RPi 4B, ESP32-S3 OTA & GitHub Sync."""
+    uart_info = uart_reporter.get_status()
+    esp_net = uart_info.get("esp_net")
+    ext_status = state_provider() if state_provider is not None else None
+    ext_saf = (ext_status or {}).get("safety") or {}
+    esp_telem = uart_info.get("esp_telemetry") or {}
+    match_active = bool(esp_telem.get("match_active", 0)) or bool(ext_saf.get("match_active", False))
+
+    esp_ip = esp_net.get("ip") if isinstance(esp_net, dict) else None
+    ota_locked = bool(esp_net.get("ota_locked_match", False)) if isinstance(esp_net, dict) else False
+    ota_locked = ota_locked or match_active
+    ota_port = int(esp_net.get("ota_port", 3232)) if isinstance(esp_net, dict) else 3232
+    esp_mdns = "esp32-harvester.local"
+
+    esp_block: dict[str, Any] = {
+        "uart_connected": bool(uart_info.get("esp32_connected", False)),
+        "mdns": esp_mdns,
+        "ip": esp_ip,
+        "ota_port": ota_port,
+        "ota_ready": bool(esp_net.get("ota_ready", False)) if isinstance(esp_net, dict) else False,
+        "ota_locked_match": ota_locked,
+        "ota_auth_enabled": bool(esp_net.get("ota_auth_enabled", False)) if isinstance(esp_net, dict) else False,
+        "ap_rescue_active": bool(esp_net.get("ap_rescue_active", False)) if isinstance(esp_net, dict) else False,
+        "wifi_state": int(esp_net.get("wifi_state", 0)) if isinstance(esp_net, dict) else 0,
+        "wifi_state_name": esp_net.get("wifi_state_name", "OFF") if isinstance(esp_net, dict) else "UNKNOWN",
+        "rssi_dbm": int(esp_net.get("rssi_dbm", 0)) if isinstance(esp_net, dict) else 0,
+        "wifi_profile_idx": int(esp_net.get("wifi_profile_idx", -1)) if isinstance(esp_net, dict) else -1,
+        "recommended_upload_port": esp_ip if esp_ip else esp_mdns,
+    }
+    git_block = git_status_provider() if git_status_provider is not None else get_git_repo_status()
+    return {
+        "rpi": get_rpi_network_info(),
+        "esp32": esp_block,
+        "git": git_block,
+    }
+
+
 def _make_handler(
     frame_buffer: FrameBuffer,
     cap: Optional[cv2.VideoCapture] = None,
@@ -1867,6 +1996,7 @@ def _make_handler(
     sensors_provider: Optional[Callable[[], dict[str, Any]]] = None,
     git_status_provider: Optional[Callable[[], dict[str, Any]]] = None,
     git_sync_handler: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None,
+    network_provider: Optional[Callable[[], dict[str, Any]]] = None,
 ) -> type[http.server.BaseHTTPRequestHandler]:
     """Build an HTTP request handler bound to dual FrameBuffers, Sensors, Drive & GitHub Sync API."""
     active_uart = uart_reporter if uart_reporter is not None else UartHealthReporter(port=UART_DEFAULT_PORT)
@@ -1933,6 +2063,17 @@ def _make_handler(
                 self._serve_json(200, payload)
             elif path == "/api/system/git-status":
                 payload = git_status_provider() if git_status_provider is not None else get_git_repo_status()
+                self._serve_json(200, payload)
+            elif path == "/api/system/network":
+                payload = (
+                    network_provider()
+                    if network_provider is not None
+                    else _build_network_payload(
+                        active_uart,
+                        state_provider=state_provider,
+                        git_status_provider=git_status_provider,
+                    )
+                )
                 self._serve_json(200, payload)
             elif path == "/snapshot_apriltag":
                 self._serve_snapshot(query)

@@ -65,6 +65,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `0x11` | `MSG_VISION_HEALTH` | RPi → ESP32 | **`12B`** (`<BBHHBBBBH`) | Trạng thái 2 camera, FPS, số AprilTag, ID cây QR, FSM state |
 | `0x21` | `MSG_ESP_TELEMETRY` | ESP32 → RPi | **`10B`** (`<BHBhhh`) | Trạng thái trận đấu `230s`, mã lỗi HW, góc ước lượng 3 khớp cánh tay |
 | `0x22` | `MSG_IMU_ODOM` | ESP32 → RPi (`5 Hz`) | **`34B`** (`<hhhhhhhhhhhiiHBB`) | Góc Euler MPU6050, Accel/Gyro, vận tốc & quãng đường 2 bánh, cờ E-Stop |
+| `0x23` | `MSG_NET_STATUS` | ESP32 → RPi (`0.5 Hz` / on-change) | **`10B`** (`<BB4sbbH`) | Trạng thái Wi-Fi, IPv4, RSSI, cờ sẵn sàng/khóa `ArduinoOTA` |
 | `0x30` | `CMD_DRIVE` | RPi → ESP32 | **`6B`** (`<hHBB`) | Đặt vận tốc mục tiêu / giới hạn quãng đường / mode / vi sai IMU |
 | `0x31` | `CMD_STOP` | RPi → ESP32 | **`2B`** (`<BB`) | Phanh dừng / Soft E-Stop / Clear E-Stop |
 | `0x32` | `CMD_SET_SPEED_CFG` | RPi → ESP32 | **`6B`** (`<HBBH`) | Cấu hình vận tốc chuẩn từ Web (`mm/s`), `max_pwm <= 80%`, `diff_ratio` |
@@ -116,7 +117,18 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `32` | `flags` | `uint8` | `bit0=IMU_OK (0x01)`, `bit1=IN_CURVE_180 (0x02)`, `bit2=ESTOP_LATCHED (0x04)`, `bit3=DRIVE_ACTIVE (0x08)` |
 | `33` | `pwm_pct` | `uint8` | Đỉnh `%PWM` thực xuất ra IBT-2 (`0..80`, khóa cứng `<= 80%`) |
 
-### 4.4. Chi tiết các gói Lệnh điều khiển (`0x30..0x43`, tự khóa lệnh tay từ Web khi `match_active == 1`)
+### 4.4. Chi tiết `0x23 MSG_NET_STATUS` (`10 bytes`, struct `<BB4sbbH`)
+
+| Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
+|---:|---|---|---|
+| `0` | `wifi_state` | `uint8` | `0=OFF`, `1=CONNECTING`, `2=STA_CONNECTED`, `3=AP_FALLBACK`, `4=OTA_IN_PROGRESS` |
+| `1` | `ota_flags` | `uint8` | Bitmask cờ OTA/AP:<br>• `bit0 (0x01)`: `OTA_READY` (`ArduinoOTA` đang lắng nghe ở `STANDBY`)<br>• `bit1 (0x02)`: `OTA_LOCKED_MATCH` (`match_active == 1`, OTA & AP đều bị khóa)<br>• `bit2 (0x04)`: `OTA_AUTH_ENABLED` (đã bật mật khẩu xác thực OTA)<br>• `bit3 (0x08)`: `AP_RESCUE_ACTIVE` (đang phát SoftAP cứu hộ khi không có Wi-Fi/Hotspot ngoài) |
+| `2..5` | `ip_v4` | `4× uint8` | 4 octet IPv4 thô `a.b.c.d` (`0.0.0.0` nếu chưa có IP) |
+| `6` | `rssi_dbm` | `int8` | Cường độ tín hiệu Wi-Fi (dBm) khi STA kết nối (`0` khi ngắt/AP) |
+| `7` | `wifi_profile_idx` | `int8` | Chỉ số profile Wi-Fi đang nối (`0..N`, `-1` nếu chưa nối/AP) |
+| `8..9` | `ota_port` | `uint16` | Cổng TCP lắng nghe `ArduinoOTA` (mặc định `3232`) |
+
+### 4.5. Chi tiết các gói Lệnh điều khiển (`0x30..0x43`, tự khóa lệnh tay từ Web khi `match_active == 1`)
 
 | Gói | Struct | Payload | Chi tiết các trường |
 |---|---|---|---|
@@ -131,4 +143,4 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 
 ## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://thha.local:5000/`)
 
-Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `AprilTag`, `QR tree ID`, mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D` và đồng hồ trận `230s` được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard Read-Only `http://thha.local:5000/` (`/api/status`) và Serial debug của ESP32-S3.
+Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `AprilTag`, `QR tree ID`, mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard Read-Only `http://thha.local:5000/` (`/api/status`, `/api/sensors`, `/api/system/network`) và Serial debug của ESP32-S3.

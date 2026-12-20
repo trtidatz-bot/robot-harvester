@@ -500,6 +500,155 @@ class TestWebSensorsAndDriveLockout(unittest.TestCase):
         finally:
             server.stop()
 
+    def test_net_status_10_bytes_roundtrip_and_dict(self) -> None:
+        from uart_health import (
+            EspNetStatusPayload,
+            EspOtaFlags,
+            EspWifiState,
+            MsgType,
+            UartHealthReporter,
+            esp_net_status_to_dict,
+            pack_esp_net_status,
+            pack_frame,
+            unpack_esp_net_status,
+        )
+
+        self.assertEqual(int(MsgType.MSG_NET_STATUS), 0x23)
+
+        flags = int(
+            EspOtaFlags.OTA_READY
+            | EspOtaFlags.OTA_AUTH_ENABLED
+        )
+        net = EspNetStatusPayload(
+            wifi_state=int(EspWifiState.STA_CONNECTED),
+            ota_flags=flags,
+            ip_v4=bytes([192, 168, 137, 42]),
+            rssi_dbm=-58,
+            wifi_profile_idx=1,
+            ota_port=3232,
+        )
+        raw = pack_esp_net_status(net)
+        self.assertEqual(len(raw), 10)
+        self.assertEqual(unpack_esp_net_status(raw), net)
+
+        with self.assertRaises(ValueError):
+            unpack_esp_net_status(b"\x00" * 9)
+
+        d = esp_net_status_to_dict(net)
+        self.assertIsNotNone(d)
+        assert d is not None
+        self.assertEqual(d["wifi_state_name"], "STA_CONNECTED")
+        self.assertEqual(d["ip"], "192.168.137.42")
+        self.assertEqual(d["rssi_dbm"], -58)
+        self.assertEqual(d["wifi_profile_idx"], 1)
+        self.assertEqual(d["ota_port"], 3232)
+        self.assertTrue(d["ota_ready"])
+        self.assertFalse(d["ota_locked_match"])
+        self.assertTrue(d["ota_auth_enabled"])
+        self.assertFalse(d["ap_rescue_active"])
+
+        # Kiểm tra 0.0.0.0 -> None & AP_RESCUE_ACTIVE + OTA_LOCKED_MATCH
+        net_zero = EspNetStatusPayload(
+            wifi_state=int(EspWifiState.AP_FALLBACK),
+            ota_flags=int(EspOtaFlags.AP_RESCUE_ACTIVE | EspOtaFlags.OTA_LOCKED_MATCH),
+            ip_v4=b"\x00\x00\x00\x00",
+            rssi_dbm=0,
+            wifi_profile_idx=-1,
+            ota_port=3232,
+        )
+        dz = esp_net_status_to_dict(net_zero)
+        assert dz is not None
+        self.assertIsNone(dz["ip"])
+        self.assertEqual(dz["wifi_state_name"], "AP_FALLBACK")
+        self.assertTrue(dz["ap_rescue_active"])
+        self.assertTrue(dz["ota_locked_match"])
+
+        # Kiểm tra UartHealthReporter nhận 0x23 và xuất esp_net
+        reporter = UartHealthReporter(port="COM_NONE")
+        cnt = reporter.process_rx_bytes(
+            pack_frame(9, MsgType.MSG_NET_STATUS, raw)
+        )
+        self.assertEqual(cnt, 1)
+        st = reporter.get_status()
+        self.assertIsNotNone(st["esp_net"])
+        self.assertEqual(st["esp_net"]["ip"], "192.168.137.42")
+        self.assertTrue(st["esp_net"]["ota_ready"])
+
+    @unittest.skipIf(cv2 is None, "OpenCV (cv2) không có sẵn")
+    def test_system_network_endpoint(self) -> None:
+        from camera_stream import MJPEGStreamServer
+        from uart_health import (
+            EspNetStatusPayload,
+            EspOtaFlags,
+            EspTelemetryPayload,
+            EspWifiState,
+            MsgType,
+            UartHealthReporter,
+            pack_esp_net_status,
+            pack_esp_telemetry,
+            pack_frame,
+        )
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        server = MJPEGStreamServer(
+            host="127.0.0.1",
+            port=0,
+            uart_reporter=reporter,
+        )
+        server.start()
+        base = f"http://127.0.0.1:{server.port}"
+        try:
+            # 1. Trước khi nhận 0x23 -> fallback esp32-harvester.local
+            with urllib.request.urlopen(f"{base}/api/system/network", timeout=2.0) as r:
+                self.assertEqual(r.status, 200)
+                data = json.loads(r.read().decode("utf-8"))
+                self.assertIn("rpi", data)
+                self.assertIn("esp32", data)
+                self.assertIn("git", data)
+                self.assertIsNone(data["esp32"]["ip"])
+                self.assertEqual(data["esp32"]["recommended_upload_port"], "esp32-harvester.local")
+                self.assertFalse(data["esp32"]["ota_locked_match"])
+
+            # 2. Sau khi nhận 0x23 có IP thật -> recommended_upload_port dùng thẳng IP
+            reporter.process_rx_bytes(
+                pack_frame(
+                    3,
+                    MsgType.MSG_NET_STATUS,
+                    pack_esp_net_status(
+                        EspNetStatusPayload(
+                            wifi_state=int(EspWifiState.STA_CONNECTED),
+                            ota_flags=int(EspOtaFlags.OTA_READY),
+                            ip_v4=bytes([192, 168, 137, 88]),
+                            rssi_dbm=-52,
+                            wifi_profile_idx=0,
+                            ota_port=3232,
+                        )
+                    ),
+                )
+            )
+            with urllib.request.urlopen(f"{base}/api/system/network", timeout=2.0) as r:
+                self.assertEqual(r.status, 200)
+                data2 = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(data2["esp32"]["ip"], "192.168.137.88")
+                self.assertEqual(data2["esp32"]["recommended_upload_port"], "192.168.137.88")
+                self.assertTrue(data2["esp32"]["ota_ready"])
+                self.assertFalse(data2["esp32"]["ota_locked_match"])
+
+            # 3. Khi match_active == 1 -> /api/system/network vẫn HTTP 200 Read-Only và ota_locked_match == True
+            reporter.process_rx_bytes(
+                pack_frame(
+                    4,
+                    MsgType.MSG_ESP_TELEMETRY,
+                    pack_esp_telemetry(EspTelemetryPayload(match_active=1, match_elapsed_s=15)),
+                )
+            )
+            with urllib.request.urlopen(f"{base}/api/system/network", timeout=2.0) as r:
+                self.assertEqual(r.status, 200)
+                data3 = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(data3["esp32"]["ota_locked_match"])
+        finally:
+            server.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

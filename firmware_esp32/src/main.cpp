@@ -1,6 +1,4 @@
 #include <Arduino.h>
-#include <ArduinoOTA.h>
-#include <WiFi.h>
 #include <Wire.h>
 #include <math.h>
 #include <string.h>
@@ -8,26 +6,16 @@
 #include "arm_actuators.h"
 #include "drive_control.h"
 #include "imu_mpu6050.h"
+#include "ota_manager.h"
 #include "pinout.h"
 #include "safety_ui.h"
 #include "sensors_arm.h"
 #include "uart_protocol.h"
 
-#ifndef OTA_WIFI_SSID
-#define OTA_WIFI_SSID "RobotHarvester_AP"
-#endif
-
-#ifndef OTA_WIFI_PASS
-#define OTA_WIFI_PASS "harvester2026"
-#endif
-
-#ifndef OTA_HOSTNAME
-#define OTA_HOSTNAME "esp32-harvester"
-#endif
-
 namespace {
 
-constexpr uint32_t IMU_ODOM_TX_PERIOD_MS = 200UL;  // 5 Hz
+constexpr uint32_t IMU_ODOM_TX_PERIOD_MS   = 200UL;   // 5 Hz
+constexpr uint32_t NET_STATUS_TX_PERIOD_MS = 2000UL;  // 0.5 Hz
 
 UartFrameParser     g_uartParser;
 VisionHealthPayload g_latestVision{};
@@ -37,9 +25,8 @@ bool     g_uartEverConnected = false;
 uint32_t g_lastRpiRxMs       = 0;
 uint32_t g_lastTelemetryTxMs = 0;
 uint32_t g_lastImuOdomTxMs   = 0;
+uint32_t g_lastNetStatusTxMs = 0;
 uint8_t  g_txSeq             = 0;
-
-bool g_otaInitialized = false;
 
 int16_t clampInt16(long v) {
   if (v > 32767L) return 32767;
@@ -129,6 +116,17 @@ void sendImuOdom() {
 
   sendUartPacket(
       MSG_IMU_ODOM, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+}
+
+void sendNetStatus() {
+  const EspNetStatusPayload net = otaManagerGetNetStatus(safetyIsMatchActive());
+  sendUartPacket(
+      MSG_NET_STATUS, reinterpret_cast<const uint8_t*>(&net), sizeof(net));
+}
+
+void onOtaStart() {
+  safetyTriggerEstop();
+  sendNetStatus();
 }
 
 void handleCmdDrive(const UartParsedFrame& frame) {
@@ -408,6 +406,10 @@ void pollDebugSerial() {
         driveStop();
         Serial.println(F("[BENCH] Drive STOP"));
         break;
+      case 'w':
+      case 'W':
+        otaManagerPrintStatus(Serial, safetyIsMatchActive());
+        break;
       case 'p':
       case 'P': {
         const ImuData         imu   = imuMpu6050GetData();
@@ -437,37 +439,6 @@ void pollDebugSerial() {
       default:
         break;
     }
-  }
-}
-
-void setupOtaStandby() {
-  // Keep Wi-Fi STA enabled in passive STANDBY for ArduinoOTA.
-  WiFi.mode(WIFI_STA);
-  WiFi.setAutoReconnect(true);
-  if (strlen(OTA_WIFI_SSID) > 0) {
-    WiFi.begin(OTA_WIFI_SSID, OTA_WIFI_PASS);
-  }
-
-  ArduinoOTA.setHostname(OTA_HOSTNAME);
-  ArduinoOTA.onStart([]() {
-    if (safetyIsMatchActive()) {
-      ArduinoOTA.abort();
-      return;
-    }
-    safetyTriggerEstop();
-  });
-}
-
-void serviceOtaIfStandby() {
-  if (safetyIsMatchActive()) {
-    return;
-  }
-  if (WiFi.status() == WL_CONNECTED) {
-    if (!g_otaInitialized) {
-      ArduinoOTA.begin();
-      g_otaInitialized = true;
-    }
-    ArduinoOTA.handle();
   }
 }
 
@@ -505,11 +476,12 @@ void setup() {
   const uint32_t nowMs = millis();
   g_lastTelemetryTxMs = nowMs;
   g_lastImuOdomTxMs   = nowMs;
+  g_lastNetStatusTxMs = nowMs;
 
-  // 5. Passive Wi-Fi STA + ArduinoOTA (active only in STANDBY).
-  setupOtaStandby();
+  // 5. Non-blocking multi-Wi-Fi/Hotspot + SoftAP rescue + ArduinoOTA (locked during match).
+  otaManagerInit(onOtaStart);
 
-  Serial.println(F("Robot Harvester ESP32-S3 Ready (commands: P=print, R=standby, E=estop, C=clear, H=home, F/B/X=drive)"));
+  Serial.println(F("Robot Harvester ESP32-S3 Ready (commands: P=print, W=wifi/ota, R=standby, E=estop, C=clear, H=home, F/B/X=drive)"));
 }
 
 void loop() {
@@ -556,5 +528,10 @@ void loop() {
     sendTelemetry();
   }
 
-  serviceOtaIfStandby();
+  // Non-blocking multi-Wi-Fi/Hotspot + SoftAP rescue + ArduinoOTA
+  const bool netChanged = otaManagerUpdate(nowMs, safetyIsMatchActive());
+  if (netChanged || matchJustStarted || (nowMs - g_lastNetStatusTxMs >= NET_STATUS_TX_PERIOD_MS)) {
+    g_lastNetStatusTxMs = nowMs;
+    sendNetStatus();
+  }
 }

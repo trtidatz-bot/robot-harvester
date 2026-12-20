@@ -1,0 +1,18 @@
+; ============================================================================
+; Robot Harvester — Mẫu cấu hình override OTA cục bộ cho PlatformIO
+;
+; HƯỚNG DẪN SỬ DỤNG:
+;   1. Sao chép file này thành: firmware_esp32/ota_local.ini
+;      (File `ota_local.ini` đã nằm trong `.gitignore`, KHÔNG đẩy lên GitHub.)
+;   2. Chỉnh `upload_port` (IP cố định hoặc esp32-harvester.local) và `--auth`
+;      khớp với `OTA_PASSWORD` trong `firmware_esp32/include/ota_secrets.h`.
+;   3. Khi đã tạo file này, có thể nạp trực tiếp:
+;        pio run -e esp32s3_ota -t upload
+; ============================================================================
+
+[env:esp32s3_ota]
+upload_port = 192.168.137.42
+upload_flags =
+    --port=3232
+    --host_port=3232
+    ; --auth=doi_mat_khau_ota_tai_day

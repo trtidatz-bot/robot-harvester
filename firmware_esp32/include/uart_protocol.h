@@ -23,6 +23,7 @@ enum MsgType : uint8_t {
   MSG_VISION_HEALTH = 0x11,
   MSG_ESP_TELEMETRY = 0x21,
   MSG_IMU_ODOM      = 0x22,
+  MSG_NET_STATUS    = 0x23,
   CMD_DRIVE         = 0x30,
   CMD_STOP          = 0x31,
   CMD_SET_SPEED_CFG = 0x32,
@@ -114,6 +115,22 @@ enum HwErrMask : uint8_t {
   HW_ERR_I2C_BUS      = 0x10
 };
 
+enum EspWifiState : uint8_t {
+  NET_WIFI_OFF           = 0,
+  NET_WIFI_CONNECTING    = 1,
+  NET_WIFI_STA_CONNECTED = 2,
+  NET_WIFI_AP_FALLBACK   = 3,
+  NET_OTA_IN_PROGRESS    = 4
+};
+
+enum EspOtaFlags : uint8_t {
+  OTA_FLAG_NONE         = 0x00,
+  OTA_FLAG_READY        = 0x01,
+  OTA_FLAG_LOCKED_MATCH = 0x02,
+  OTA_FLAG_AUTH_ENABLED = 0x04,
+  OTA_FLAG_AP_RESCUE    = 0x08
+};
+
 #pragma pack(push, 1)
 
 struct AckPayload {
@@ -173,6 +190,17 @@ struct ImuOdomPayload {
   uint8_t  pwm_pct;
 };
 static_assert(sizeof(ImuOdomPayload) == 34, "ImuOdomPayload must be 34 bytes");
+
+// 0x23 MSG_NET_STATUS (<BB4sbbH -> 10 bytes)
+struct EspNetStatusPayload {
+  uint8_t  wifi_state;       // EspWifiState
+  uint8_t  ota_flags;        // EspOtaFlags bitmask
+  uint8_t  ip_v4[4];         // Raw IPv4 octets (0.0.0.0 if none)
+  int8_t   rssi_dbm;         // Wi-Fi RSSI in dBm (0 if disconnected/AP)
+  int8_t   wifi_profile_idx; // Active profile index (0..N, -1 if none/AP)
+  uint16_t ota_port;         // TCP port for ArduinoOTA (default 3232)
+};
+static_assert(sizeof(EspNetStatusPayload) == 10, "EspNetStatusPayload must be 10 bytes");
 
 // 0x30 CMD_DRIVE (<hHBB -> 6 bytes)
 struct CmdDrivePayload {

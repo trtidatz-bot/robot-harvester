@@ -19,6 +19,8 @@ venv/
 # --- PlatformIO / ESP32 Build ---
 .pio/
 firmware_esp32/.pio/
+firmware_esp32/include/ota_secrets.h
+firmware_esp32/ota_local.ini
 firmware_esp32/.vscode/.browse.c_cpp.db*
 firmware_esp32/.vscode/c_cpp_properties.json
 firmware_esp32/.vscode/launch.json

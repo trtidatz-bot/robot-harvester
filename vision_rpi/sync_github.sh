@@ -115,6 +115,13 @@ fi
 
 # 3. Luu commit hien tai de ho tro rollback khi loi cu phap
 OLD_SHA="$(git -C "${REPO_DIR}" rev-parse HEAD)"
+START_TS="$(date +%s)"
+export GIT_TERMINAL_PROMPT=0
+export GIT_HTTP_LOW_SPEED_LIMIT=1000
+export GIT_HTTP_LOW_SPEED_TIME=15
+if [[ -z "${GIT_SSH_COMMAND:-}" ]]; then
+  export GIT_SSH_COMMAND="ssh -o ConnectTimeout=10 -o ServerAliveInterval=5 -o BatchMode=yes"
+fi
 echo "[GIT-SYNC] Dang fetch ${REMOTE}/${BRANCH} tai ${REPO_DIR} (HEAD=${OLD_SHA:0:7})..."
 
 if ! git -C "${REPO_DIR}" fetch --prune "${REMOTE}" "${BRANCH}"; then
@@ -127,7 +134,8 @@ TARGET_SHA="$(git -C "${REPO_DIR}" rev-parse "${REMOTE}/${BRANCH}")"
 # 4. Neu khong co commit moi -> thoat 0, khong restart service
 if [[ "${OLD_SHA}" == "${TARGET_SHA}" ]]; then
   SUBJECT="$(git -C "${REPO_DIR}" log -1 --pretty=%s "${OLD_SHA}" 2>/dev/null || true)"
-  echo "[GIT-SYNC] UP_TO_DATE ${OLD_SHA:0:7} (${BRANCH}) ${SUBJECT}"
+  ELAPSED="$(( $(date +%s) - START_TS ))"
+  echo "[GIT-SYNC] UP_TO_DATE ${OLD_SHA:0:7} (${BRANCH}) ${SUBJECT} (elapsed ${ELAPSED}s)"
   exit 0
 fi
 
@@ -162,7 +170,8 @@ if [[ "${SKIP_SYNTAX_CHECK}" == "false" ]]; then
 fi
 
 SUBJECT="$(git -C "${REPO_DIR}" log -1 --pretty=%s "${TARGET_SHA}" 2>/dev/null || true)"
-echo "[GIT-SYNC] UPDATED ${OLD_SHA:0:7} -> ${TARGET_SHA:0:7} (${BRANCH}) ${SUBJECT}"
+ELAPSED="$(( $(date +%s) - START_TS ))"
+echo "[GIT-SYNC] UPDATED ${OLD_SHA:0:7} -> ${TARGET_SHA:0:7} (${BRANCH}) ${SUBJECT} (elapsed ${ELAPSED}s)"
 
 # 7. Khoi dong lai systemd service (neu duoc yeu cau)
 if [[ "${NO_RESTART}" == "false" ]]; then

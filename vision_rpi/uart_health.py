@@ -34,6 +34,7 @@ UART_TIMEOUT_S: float = 3.0
 _VISION_HEALTH_STRUCT = struct.Struct("<BBHHBBBBH")  # 12 bytes
 _ESP_TELEMETRY_STRUCT = struct.Struct("<BHBhhh")  # 10 bytes
 _IMU_ODOM_STRUCT = struct.Struct("<hhhhhhhhhhhiiHBB")  # 34 bytes
+_NET_STATUS_STRUCT = struct.Struct("<BB4sbbH")  # 10 bytes
 _ACK_STRUCT = struct.Struct("<BB")
 
 _CMD_DRIVE_STRUCT = struct.Struct("<hHBB")  # 6 bytes
@@ -102,6 +103,7 @@ class MsgType(IntEnum):
     MSG_VISION_HEALTH = 0x11
     MSG_ESP_TELEMETRY = 0x21
     MSG_IMU_ODOM = 0x22
+    MSG_NET_STATUS = 0x23
     CMD_DRIVE = 0x30
     CMD_STOP = 0x31
     CMD_SET_SPEED_CFG = 0x32
@@ -129,6 +131,26 @@ class ArmHomeAction(IntEnum):
     HOME_SHLD_ONLY = 2
     HOME_ELBW_ONLY = 3
     FOLD_ONLY = 4
+
+
+class EspWifiState(IntEnum):
+    """Trạng thái Wi-Fi/OTA trên ESP32-S3 (`0x23 MSG_NET_STATUS`)."""
+
+    OFF = 0
+    CONNECTING = 1
+    STA_CONNECTED = 2
+    AP_FALLBACK = 3
+    OTA_IN_PROGRESS = 4
+
+
+class EspOtaFlags(IntFlag):
+    """Bitmask cờ OTA/SoftAP trong `0x23 MSG_NET_STATUS`."""
+
+    NONE = 0x00
+    OTA_READY = 0x01
+    OTA_LOCKED_MATCH = 0x02
+    OTA_AUTH_ENABLED = 0x04
+    AP_RESCUE_ACTIVE = 0x08
 
 
 def crc16_ccitt(data: bytes) -> int:
@@ -401,6 +423,77 @@ def imu_odom_to_dict(odom: Optional[ImuOdomPayload]) -> Optional[dict[str, Any]]
     }
 
 
+@dataclass(frozen=True)
+class EspNetStatusPayload:
+    """Payload 10 bytes cho `0x23 MSG_NET_STATUS` (`<BB4sbbH`)."""
+
+    wifi_state: int = int(EspWifiState.OFF)
+    ota_flags: int = 0
+    ip_v4: bytes = b"\x00\x00\x00\x00"
+    rssi_dbm: int = 0
+    wifi_profile_idx: int = -1
+    ota_port: int = 3232
+
+
+def _clamp_i8(val: int) -> int:
+    return max(-128, min(127, int(val)))
+
+
+def pack_esp_net_status(net: EspNetStatusPayload) -> bytes:
+    """Đóng gói `EspNetStatusPayload` thành 10 bytes `<BB4sbbH`."""
+    ip_bytes = bytes(net.ip_v4)
+    if len(ip_bytes) != 4:
+        raise ValueError(f"ip_v4 phải đúng 4 bytes, nhận {len(ip_bytes)} bytes.")
+    return _NET_STATUS_STRUCT.pack(
+        _clamp_u8(net.wifi_state),
+        _clamp_u8(net.ota_flags),
+        ip_bytes,
+        _clamp_i8(net.rssi_dbm),
+        _clamp_i8(net.wifi_profile_idx),
+        _clamp_u16(net.ota_port),
+    )
+
+
+def unpack_esp_net_status(data: bytes) -> EspNetStatusPayload:
+    """Giải mã 10 bytes `<BB4sbbH` thành `EspNetStatusPayload`."""
+    if len(data) != _NET_STATUS_STRUCT.size:
+        raise ValueError(
+            f"MSG_NET_STATUS phải dài {_NET_STATUS_STRUCT.size} bytes, nhận {len(data)} bytes."
+        )
+    vals = _NET_STATUS_STRUCT.unpack(data)
+    return EspNetStatusPayload(*vals)
+
+
+def esp_net_status_to_dict(net: Optional[EspNetStatusPayload]) -> Optional[dict[str, Any]]:
+    """Quy đổi `EspNetStatusPayload` sang dict JSON thân thiện cho Dashboard & script OTA."""
+    if net is None:
+        return None
+    flags = int(net.ota_flags)
+    ip_bytes = bytes(net.ip_v4)
+    ip_str = (
+        f"{ip_bytes[0]}.{ip_bytes[1]}.{ip_bytes[2]}.{ip_bytes[3]}"
+        if len(ip_bytes) == 4 and ip_bytes != b"\x00\x00\x00\x00"
+        else None
+    )
+    try:
+        state_name = EspWifiState(int(net.wifi_state)).name
+    except ValueError:
+        state_name = f"UNKNOWN_{int(net.wifi_state)}"
+    return {
+        "wifi_state": int(net.wifi_state),
+        "wifi_state_name": state_name,
+        "ota_flags": flags,
+        "ip": ip_str,
+        "rssi_dbm": int(net.rssi_dbm),
+        "wifi_profile_idx": int(net.wifi_profile_idx),
+        "ota_port": int(net.ota_port),
+        "ota_ready": bool(flags & int(EspOtaFlags.OTA_READY)),
+        "ota_locked_match": bool(flags & int(EspOtaFlags.OTA_LOCKED_MATCH)),
+        "ota_auth_enabled": bool(flags & int(EspOtaFlags.OTA_AUTH_ENABLED)),
+        "ap_rescue_active": bool(flags & int(EspOtaFlags.AP_RESCUE_ACTIVE)),
+    }
+
+
 def pack_cmd_drive(
     speed_mm_s: int,
     max_dist_mm: int = 0,
@@ -498,6 +591,7 @@ class UartHealthReporter:
         self._uart_ever_connected: bool = False
         self._esp_telemetry: Optional[EspTelemetryPayload] = None
         self._latest_imu_odom: Optional[ImuOdomPayload] = None
+        self._latest_net_status: Optional[EspNetStatusPayload] = None
         self._drive_config: dict[str, Any] = {
             "cruise_speed_mm_s": DEFAULT_CRUISE_SPEED_MM_S,
             "max_pwm_pct": MAX_SAFE_PWM_PCT,
@@ -801,6 +895,8 @@ class UartHealthReporter:
                     self._esp_telemetry = unpack_esp_telemetry(payload)
                 elif msg_type == int(MsgType.MSG_IMU_ODOM) and len(payload) == _IMU_ODOM_STRUCT.size:
                     self._latest_imu_odom = unpack_imu_odom(payload)
+                elif msg_type == int(MsgType.MSG_NET_STATUS) and len(payload) == _NET_STATUS_STRUCT.size:
+                    self._latest_net_status = unpack_esp_net_status(payload)
                 elif msg_type == int(MsgType.MSG_ACK) and len(payload) == _ACK_STRUCT.size:
                     ack_seq, ack_msg_type = _ACK_STRUCT.unpack(payload)
                     self._ack_results[ack_seq] = (True, ack_msg_type)
@@ -900,6 +996,7 @@ class UartHealthReporter:
             )
             telem_dict = asdict(self._esp_telemetry) if self._esp_telemetry is not None else None
             imu_dict = imu_odom_to_dict(self._latest_imu_odom)
+            net_dict = esp_net_status_to_dict(self._latest_net_status)
             return {
                 "pyserial_available": serial is not None,
                 "port": self.port,
@@ -915,6 +1012,7 @@ class UartHealthReporter:
                 "last_error": self._last_error,
                 "esp_telemetry": telem_dict,
                 "imu_odom": imu_dict,
+                "esp_net": net_dict,
                 "drive_config": dict(self._drive_config),
                 "drive_config_synced": not self._drive_cfg_dirty,
             }
