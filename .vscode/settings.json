@@ -1,0 +1,34 @@
+{
+  "python.defaultInterpreterPath": "/home/admin/robot_venv/bin/python",
+  "python.terminal.activateEnvironment": true,
+  "files.eol": "\n",
+  "files.watcherExclude": {
+    "**/.git/objects/**": true,
+    "**/.git/subtree-cache/**": true,
+    "**/node_modules/**": true,
+    "**/__pycache__/**": true,
+    "**/robot_venv/**": true,
+    "**/.venv/**": true,
+    "**/logs/**": true,
+    "**/log/**": true,
+    "**/dataset/**": true,
+    "**/datasets/**": true,
+    "**/images/**": true,
+    "**/captures/**": true,
+    "**/*.jpg": true,
+    "**/*.jpeg": true,
+    "**/*.png": true,
+    "**/*.mp4": true,
+    "**/*.mkv": true
+  },
+  "search.exclude": {
+    "**/robot_venv/**": true,
+    "**/.venv/**": true,
+    "**/__pycache__/**": true,
+    "**/logs/**": true,
+    "**/dataset/**": true,
+    "**/datasets/**": true,
+    "**/images/**": true,
+    "**/captures/**": true
+  }
+}

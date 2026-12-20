@@ -1,0 +1,2370 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Tinkercad Circuits Pin-to-Pin — Robot Harvester (ESP32-S3 N8R2 + RPi 4B)</title>
+  <style>
+    :root {
+      --bg-app: #0f172a;
+      --bg-panel: #1e293b;
+      --bg-canvas: #eef2f6;
+      --border-dark: #334155;
+      --border-light: #cbd5e1;
+      --text-light: #f8fafc;
+      --text-muted: #94a3b8;
+      --v14: #dc2626;
+      --v6: #ea580c;
+      --v5: #ca8a04;
+      --v33: #2563eb;
+      --gnd: #1e293b;
+      --bus: #7c3aed;
+      --sig: #16a34a;
+      --accent: #38bdf8;
+    }
+
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      background: var(--bg-app);
+      color: var(--text-light);
+      user-select: none;
+    }
+
+    .app-shell {
+      display: flex;
+      flex-direction: column;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* TOP TOOLBAR */
+    header.toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 8px 14px;
+      background: linear-gradient(90deg, #0f172a 0%, #172554 100%);
+      border-bottom: 1px solid var(--border-dark);
+      z-index: 30;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand-logo {
+      width: 32px;
+      height: 32px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, #22c55e, #0ea5e9);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      color: #052e16;
+      font-size: 14px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 14px;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }
+    .brand .sub {
+      font-size: 11px;
+      color: #93c5fd;
+    }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-chip {
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #cbd5e1;
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: all 0.14s ease;
+    }
+    .btn-chip:hover {
+      background: #334155;
+      color: #ffffff;
+    }
+    .btn-chip.active {
+      background: #2563eb;
+      border-color: #60a5fa;
+      color: #ffffff;
+      box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.28);
+    }
+    .btn-chip[data-layer="power"].active { background: #b91c1c; border-color: #f87171; }
+    .btn-chip[data-layer="rpi"].active { background: #6d28d9; border-color: #a78bfa; }
+    .btn-chip[data-layer="drive"].active { background: #15803d; border-color: #4ade80; }
+    .btn-chip[data-layer="arm"].active { background: #c2410c; border-color: #fb923c; }
+    .btn-chip[data-layer="i2c_ui"].active { background: #0369a1; border-color: #38bdf8; }
+
+    .dot-sm {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      display: inline-block;
+    }
+
+    .utility-bar {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .btn-util {
+      border: 1px solid #475569;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 5px 10px;
+      border-radius: 6px;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 0.14s;
+    }
+    .btn-util:hover { background: #334155; }
+    .btn-util.toggled {
+      background: #0f766e;
+      border-color: #2dd4bf;
+      color: #ffffff;
+    }
+    .btn-util.warn-btn {
+      background: #7f1d1d;
+      border-color: #ef4444;
+      color: #fecaca;
+    }
+    .btn-util.warn-btn:hover { background: #991b1b; }
+
+    /* MAIN WORKSPACE */
+    .workspace {
+      display: flex;
+      flex: 1;
+      min-height: 0;
+      position: relative;
+    }
+
+    .canvas-stage {
+      flex: 1;
+      position: relative;
+      background: var(--bg-canvas);
+      overflow: hidden;
+      cursor: grab;
+    }
+    .canvas-stage.panning {
+      cursor: grabbing;
+    }
+
+    svg#workbench {
+      width: 100%;
+      height: 100%;
+      display: block;
+    }
+
+    /* WIRE & MODULE INTERACTION STATES */
+    .module-group {
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .module-group.dimmed {
+      opacity: 0.28;
+    }
+    .module-group.highlighted .pcb-frame {
+      filter: drop-shadow(0 0 8px rgba(37, 99, 235, 0.55));
+    }
+
+    .pin-hit {
+      cursor: crosshair;
+    }
+    .pin-pad {
+      transition: r 0.12s ease, stroke-width 0.12s ease;
+    }
+    .pin-group:hover .pin-pad,
+    .pin-group.pin-active .pin-pad {
+      r: 7;
+      stroke: #facc15;
+      stroke-width: 2.5;
+    }
+
+    .wire-group {
+      cursor: pointer;
+      transition: opacity 0.15s ease;
+    }
+    .wire-group.hidden-layer,
+    .wire-group.hidden-gnd {
+      display: none;
+    }
+    .wire-group.dimmed {
+      opacity: 0.08;
+    }
+    .wire-group.highlighted {
+      opacity: 1 !important;
+    }
+    .wire-group.highlighted .wire-main {
+      filter: drop-shadow(0 0 4px rgba(15, 23, 42, 0.45));
+    }
+    .wire-group.highlighted .wire-halo {
+      stroke: #fef08a;
+      stroke-opacity: 0.95;
+    }
+
+    .inline-comp {
+      pointer-events: none;
+      transition: opacity 0.15s ease;
+    }
+    .inline-comp.dimmed { opacity: 0.12; }
+    .inline-comp.hidden-layer { display: none; }
+
+    /* ZOOM CONTROLS OVERLAY */
+    .zoom-controls {
+      position: absolute;
+      left: 14px;
+      bottom: 14px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      background: rgba(15, 23, 42, 0.92);
+      border: 1px solid #334155;
+      padding: 6px 10px;
+      border-radius: 10px;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.25);
+      z-index: 20;
+    }
+    .zoom-btn {
+      background: #1e293b;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 6px;
+      padding: 4px 10px;
+      font-weight: 700;
+      font-size: 12px;
+      cursor: pointer;
+    }
+    .zoom-btn:hover { background: #334155; }
+    .zoom-pct {
+      font-family: Consolas, monospace;
+      font-size: 12px;
+      color: #38bdf8;
+      min-width: 44px;
+      text-align: center;
+      font-weight: 700;
+    }
+    .hint-pill {
+      font-size: 11px;
+      color: #94a3b8;
+      padding-left: 6px;
+      border-left: 1px solid #334155;
+    }
+
+    .selection-banner {
+      position: absolute;
+      left: 14px;
+      top: 12px;
+      background: rgba(15, 23, 42, 0.92);
+      color: #f8fafc;
+      border: 1px solid #38bdf8;
+      border-radius: 8px;
+      padding: 6px 12px;
+      font-size: 12px;
+      display: none;
+      align-items: center;
+      gap: 10px;
+      z-index: 20;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .selection-banner.visible { display: flex; }
+    .selection-banner button {
+      background: #ef4444;
+      color: #ffffff;
+      border: none;
+      border-radius: 5px;
+      padding: 2px 8px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    /* RIGHT SIDEBAR */
+    aside.sidebar {
+      width: 360px;
+      background: #0f172a;
+      border-left: 1px solid var(--border-dark);
+      display: flex;
+      flex-direction: column;
+      flex-shrink: 0;
+      z-index: 25;
+      transition: width 0.18s ease;
+    }
+    aside.sidebar.collapsed {
+      width: 0;
+      overflow: hidden;
+      border-left: none;
+    }
+
+    .sidebar-tabs {
+      display: flex;
+      border-bottom: 1px solid var(--border-dark);
+      background: #1e293b;
+    }
+    .stab {
+      flex: 1;
+      padding: 9px 8px;
+      text-align: center;
+      font-size: 12px;
+      font-weight: 700;
+      color: #94a3b8;
+      cursor: pointer;
+      border-bottom: 2px solid transparent;
+    }
+    .stab.active {
+      color: #38bdf8;
+      border-bottom-color: #38bdf8;
+      background: #0f172a;
+    }
+
+    .search-box {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border-dark);
+    }
+    .search-box input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 7px;
+      border: 1px solid #475569;
+      background: #1e293b;
+      color: #f8fafc;
+      font-size: 12px;
+      outline: none;
+    }
+    .search-box input:focus {
+      border-color: #38bdf8;
+    }
+    .search-results {
+      margin-top: 6px;
+      max-height: 150px;
+      overflow-y: auto;
+      display: none;
+      border: 1px solid #334155;
+      border-radius: 6px;
+      background: #1e293b;
+    }
+    .search-results.open { display: block; }
+    .sr-item {
+      padding: 6px 8px;
+      font-size: 11.5px;
+      border-bottom: 1px solid #334155;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .sr-item:hover { background: #334155; }
+    .sr-item:last-child { border-bottom: none; }
+    .sr-tag {
+      font-family: Consolas, monospace;
+      font-size: 10.5px;
+      color: #38bdf8;
+    }
+
+    .sidebar-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 12px;
+      user-select: text;
+    }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    .info-card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 9px;
+      padding: 11px;
+      margin-bottom: 10px;
+    }
+    .info-card h3 {
+      margin: 0 0 6px 0;
+      font-size: 13px;
+      color: #f8fafc;
+    }
+    .info-row {
+      font-size: 12px;
+      margin-bottom: 5px;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+    .info-row strong { color: #f8fafc; }
+    .badge-volt {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      font-family: Consolas, monospace;
+    }
+    .bv-v14 { background: #7f1d1d; color: #fecaca; border: 1px solid #ef4444; }
+    .bv-v6  { background: #7c2d12; color: #fed7aa; border: 1px solid #f97316; }
+    .bv-v5  { background: #713f12; color: #fef08a; border: 1px solid #eab308; }
+    .bv-v33 { background: #1e3a8a; color: #bfdbfe; border: 1px solid #3b82f6; }
+    .bv-gnd { background: #0f172a; color: #e2e8f0; border: 1px solid #64748b; }
+    .bv-bus { background: #4c1d95; color: #ddd6fe; border: 1px solid #8b5cf6; }
+    .bv-sig { background: #14532d; color: #bbf7d0; border: 1px solid #22c55e; }
+
+    .safety-alert {
+      background: rgba(127, 29, 29, 0.45);
+      border: 1px solid #ef4444;
+      border-radius: 7px;
+      padding: 8px 10px;
+      font-size: 11.5px;
+      color: #fecaca;
+      margin-top: 8px;
+      line-height: 1.45;
+    }
+    .safety-alert.amber {
+      background: rgba(120, 53, 15, 0.45);
+      border-color: #f59e0b;
+      color: #fde68a;
+    }
+    .safety-alert.blue {
+      background: rgba(30, 58, 138, 0.45);
+      border-color: #3b82f6;
+      color: #bfdbfe;
+    }
+
+    .conn-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .conn-item {
+      background: #0f172a;
+      border: 1px solid #334155;
+      border-left: 4px solid #64748b;
+      border-radius: 6px;
+      padding: 7px 8px;
+      font-size: 11.5px;
+      cursor: pointer;
+      transition: background 0.12s;
+    }
+    .conn-item:hover { background: #334155; }
+    .conn-item .ci-title {
+      font-weight: 700;
+      color: #f8fafc;
+      margin-bottom: 2px;
+    }
+    .conn-item .ci-path {
+      font-family: Consolas, monospace;
+      font-size: 10.5px;
+      color: #93c5fd;
+    }
+
+    .legend-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .leg-item {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #cbd5e1;
+    }
+    .leg-line {
+      width: 18px;
+      height: 4px;
+      border-radius: 2px;
+      flex-shrink: 0;
+    }
+
+    /* FLOATING TOOLTIP */
+    #tooltip {
+      position: fixed;
+      pointer-events: none;
+      background: rgba(15, 23, 42, 0.96);
+      color: #f8fafc;
+      border: 1px solid #38bdf8;
+      border-radius: 8px;
+      padding: 8px 11px;
+      font-size: 11.5px;
+      max-width: 340px;
+      box-shadow: 0 8px 24px rgba(0,0,0,0.45);
+      z-index: 100;
+      display: none;
+      line-height: 1.45;
+    }
+    #tooltip .tt-route {
+      font-family: Consolas, monospace;
+      font-weight: 700;
+      color: #38bdf8;
+      margin-bottom: 3px;
+    }
+    #tooltip .tt-volt {
+      font-weight: 700;
+      color: #fde047;
+    }
+    #tooltip .tt-note {
+      color: #cbd5e1;
+      margin-top: 3px;
+    }
+  </style>
+</head>
+<body>
+<div class="app-shell">
+  <header class="toolbar">
+    <div class="brand">
+      <div class="brand-logo">RH</div>
+      <div>
+        <h1>TINKERCAD CIRCUITS PIN-TO-PIN — ROBOT HARVESTER</h1>
+        <div class="sub">ESP32-S3-DevKitC-1 N8R2 (44P) &harr; RPi 4B 4GB | 100% khớp Pinout &amp; An toàn <code>wiring_diagram.html</code></div>
+      </div>
+    </div>
+
+    <div class="filter-bar" id="layer-filters">
+      <button class="btn-chip active" data-layer="all">Tất cả</button>
+      <button class="btn-chip" data-layer="power"><span class="dot-sm" style="background:#ef4444"></span>1. Nguồn &amp; Star GND</button>
+      <button class="btn-chip" data-layer="rpi"><span class="dot-sm" style="background:#a78bfa"></span>2. RPi 4 &amp; UART1</button>
+      <button class="btn-chip" data-layer="drive"><span class="dot-sm" style="background:#4ade80"></span>3. Di chuyển IBT-2 &amp; PCNT</button>
+      <button class="btn-chip" data-layer="arm"><span class="dot-sm" style="background:#fb923c"></span>4. Cánh tay DRV8825 &amp; Servo</button>
+      <button class="btn-chip" data-layer="i2c_ui"><span class="dot-sm" style="background:#38bdf8"></span>5. I2C Wire, 3x KW12-3 &amp; UI</button>
+    </div>
+
+    <div class="utility-bar">
+      <button class="btn-util" id="btn-toggle-gnd" title="Ẩn/Hiện các dây Mass (GND đen) để dễ soi dây tín hiệu">Hiện GND</button>
+      <button class="btn-util" id="btn-wire-style" title="Chuyển giữa đường góc vuông bo tròn và đường cong mượt">Dây: Vuông bo</button>
+      <button class="btn-util warn-btn" id="btn-open-warn">Cảnh báo An toàn</button>
+      <button class="btn-util" id="btn-toggle-sidebar">Ẩn bảng</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <div class="canvas-stage" id="canvas-stage">
+      <svg id="workbench" viewBox="0 0 2900 2020" preserveAspectRatio="xMidYMid meet" xmlns="http://www.w3.org/2000/svg">
+        <defs>
+          <pattern id="tk-grid" width="25" height="25" patternUnits="userSpaceOnUse">
+            <circle cx="2" cy="2" r="1.25" fill="#cbd5e1" />
+          </pattern>
+          <pattern id="hatch-ban" width="8" height="8" patternTransform="rotate(45 0 0)" patternUnits="userSpaceOnUse">
+            <rect width="8" height="8" fill="#fee2e2"/>
+            <line x1="0" y1="0" x2="0" y2="8" stroke="#ef4444" stroke-width="2.5"/>
+          </pattern>
+          <filter id="pcb-shadow" x="-5%" y="-5%" width="112%" height="114%">
+            <feDropShadow dx="0" dy="4" stdDeviation="4" flood-color="#0f172a" flood-opacity="0.16"/>
+          </filter>
+        </defs>
+        <g id="viewport">
+          <rect x="-400" y="-400" width="3700" height="2850" fill="url(#tk-grid)"/>
+          <g id="layer-zones"></g>
+          <g id="layer-modules"></g>
+          <g id="layer-wires"></g>
+          <g id="layer-inline"></g>
+          <g id="layer-pin-highlights"></g>
+        </g>
+      </svg>
+
+      <div class="selection-banner" id="selection-banner">
+        <span id="selection-text">Đang ghim chọn</span>
+        <button id="btn-clear-sel">Bỏ ghim (Esc)</button>
+      </div>
+
+      <div class="zoom-controls">
+        <button class="zoom-btn" id="zoom-out">-</button>
+        <span class="zoom-pct" id="zoom-pct">100%</span>
+        <button class="zoom-btn" id="zoom-in">+</button>
+        <button class="zoom-btn" id="zoom-100">100%</button>
+        <button class="zoom-btn" id="zoom-fit">Vừa màn hình</button>
+        <span class="hint-pill">Lăn chuột: Zoom | Kéo: Pan | Click dây/module: Ghim soi chân</span>
+      </div>
+    </div>
+
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-tabs">
+        <div class="stab active" data-tab="inspector">Soi chân &amp; Dây</div>
+        <div class="stab" data-tab="safety">An toàn &amp; VOM (Bắt buộc)</div>
+      </div>
+
+      <div class="search-box">
+        <input type="text" id="search-input" placeholder="Tìm GPIO, chân, I2C (vd: GPIO1, GPIO19, 0x68, KW12-3, MG996R)..." />
+        <div class="search-results" id="search-results"></div>
+      </div>
+
+      <div class="sidebar-body">
+        <div class="tab-pane active" id="tab-inspector">
+          <div id="inspector-content">
+            <div class="info-card">
+              <h3>Hướng dẫn soi mạch Pin-to-Pin</h3>
+              <div class="info-row">&bull; <strong>Rê chuột / Click vào sợi dây</strong> để làm mờ 92% các dây khác và xem chính xác: <em>Từ chân nào &rarr; Đến chân nào | Mức áp | Lưu ý</em>.</div>
+              <div class="info-row">&bull; <strong>Click vào Module PCB</strong> để liệt kê toàn bộ chân nối của module đó và highlight chùm dây liên quan.</div>
+              <div class="info-row">&bull; <strong>Phím 1..5</strong> hoặc thanh công cụ trên để cô lập từng lớp hệ thống; bấm <strong>Hiện/Ẩn GND</strong> để gỡ rối dây Mass đen.</div>
+            </div>
+          </div>
+
+          <div class="info-card">
+            <h3>Mã màu dây chuẩn</h3>
+            <div class="legend-grid">
+              <div class="leg-item"><span class="leg-line" style="background:#dc2626"></span>14.8V Động lực</div>
+              <div class="leg-item"><span class="leg-line" style="background:#ea580c"></span>6.00V Servo</div>
+              <div class="leg-item"><span class="leg-line" style="background:#ca8a04"></span>5.00V Logic / Pi</div>
+              <div class="leg-item"><span class="leg-line" style="background:#2563eb"></span>3.3V Logic / Sensor</div>
+              <div class="leg-item"><span class="leg-line" style="background:#1e293b"></span>GND (Star Ground)</div>
+              <div class="leg-item"><span class="leg-line" style="background:#7c3aed"></span>Bus UART / I2C / CSI</div>
+              <div class="leg-item"><span class="leg-line" style="background:#16a34a"></span>PWM / STEP-DIR / GPIO</div>
+              <div class="leg-item"><span class="leg-line" style="background:repeating-linear-gradient(45deg,#ef4444,#ef4444 3px,#fee2e2 3px,#fee2e2 6px)"></span>CẤM (GPIO35-37)</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-pane" id="tab-safety">
+          <div class="safety-alert" style="margin-top:0; margin-bottom:10px;">
+            <strong>1. CHỐNG CHÁY CHÂN 3.3V &amp; CHIỀU CẮM DRV8825:</strong><br/>
+            &bull; <strong>Chiều cắm 3x DRV8825 trên Đế 1.07:</strong> <strong>KHÔNG cắt mạch đồng RST-SLP</strong>, nhưng <strong>BẮT BUỘC đối chiếu chữ <code>EN/DIR/VMOT/GND</code></strong> vì vít <code>Vref</code> của DRV8825 nằm <strong>phía chân EN</strong> (ngược với A4988)!<br/>
+            &bull; <strong>Encoder A2 &amp; IBT-2:</strong> Cấp <code>VCC = 3.3V</code> từ ESP32-S3 (cấm cấp 5V).<br/>
+            &bull; <strong>Bus I2C duy nhất thuần 3.3V:</strong> Đã gỡ bỏ <code>AS5600 / TCA9548A</code>, <code>LCD 1602 I2C</code> &amp; <code>VL53L1X</code>, chỉ còn 1 bus <code>Wire (GPIO8/9)</code> cho MPU6050.<br/>
+            &bull; <strong>ESP32-S3 N8R2:</strong> CẤM <code>GPIO35-37</code>; bỏ trống <code>GPIO3, 15, 16, 20, 21, 43–46</code>; <strong>dán băng keo bịt cổng USB OTG</strong> (GPIO19 dùng cho KW12-3 Khuỷu; chỉ nạp qua cổng <code>COM/UART</code>).
+          </div>
+
+          <div class="safety-alert amber" style="margin-bottom:10px;">
+            <strong>2. ĐẤU NỐI "0 HÀN TRỞ RỜI" &amp; CHỪA TỤ BÙ DOMINO:</strong><br/>
+            &bull; <strong>0 hàn trở rời:</strong> Cắm thẳng <code>UART1</code> (nhớ <strong>rút giắc khỏi RPi</strong> khi cắm USB nạp ESP32), cắm thẳng <code>STEP_EN</code>, bỏ hẳn trở <code>1kR/10kR/220R</code>.<br/>
+            &bull; <strong>Nhánh 1 (14.8V — DRV8825 chịu 45V):</strong> Vẫn chừa cầu đấu domino vặn vít gắn <code>2x 2200uF 35V Low-ESR + TVS 1.5KE22CA + 1kR 2W</code> trước khi test tải nặng / E-Stop.<br/>
+            &bull; <strong>Nhánh 2 (6.00V — ngõ ra XL4016E1):</strong> Chừa điểm gắn <code>1x 2200uF 25V + 104</code> sát 1x MG996R ngàm kẹp.<br/>
+            &bull; <strong>Nhánh 3 (5.00V — ngõ ra WH-468):</strong> Chừa điểm gắn <code>1x 470-1000uF 16V + 104</code> sát RPi 4 &amp; ESP32.
+          </div>
+
+          <div class="safety-alert blue">
+            <strong>3. QUY TRÌNH ĐO VOM (VÌ BỎ CẦU CHÌ 1.19):</strong><br/>
+            &bull; <strong>Bước 1 (Đo nguội):</strong> Chưa cắm pin XT60, đo thông mạch đảm bảo mọi thanh cái <code>14.8V / 6.0V / 5.0V / 3.3V</code> không chạm chập về GND.<br/>
+            &bull; <strong>Bước 2 (Chỉnh 6.00V &amp; Vref không tải):</strong> Rút giắc 1x MG996R &amp; 3x NEMA 17 &rarr; chỉnh XL4016E1 đúng <code>6.00V &plusmn; 0.05V</code> khóa keo; chỉnh vít <code>Vref DRV8825 = 0.35–0.45V</code> trước khi cắm motor.<br/>
+            &bull; <strong>Bước 3 (Kiểm tra 5V):</strong> Đo ngõ ra WH-468 đạt <code>4.95–5.15V</code> trước khi cắm USB-C vào RPi 4B và 5V vào ESP32-S3.<br/>
+            &bull; <strong>Bước 4 (Khóa tốc độ &amp; Giám sát Live):</strong> Giữ <code>max_PWM &le; 80%</code> cho JGB37-520; giữ Wi-Fi bật dạng <strong>Read-Only Live 2 Camera</strong> tại <code>http://thha.local:5000/</code> và đồng bộ trạng thái qua UART1 (OTA chỉ chạy ở STANDBY).
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+</div>
+
+<div id="tooltip"></div>
+
+<script>
+const ZONES = [
+  { id: "z1", x: 25, y: 20, w: 580, h: 1080, fill: "#fff1f2", stroke: "#fda4af", titleColor: "#9f1239", title: "KHỐI 1: NGUỒN 3 NHÁNH (14.8V / 6.00V / 5.00V) & STAR GROUND" },
+  { id: "z2", x: 650, y: 20, w: 1120, h: 445, fill: "#f5f3ff", stroke: "#c4b5fd", titleColor: "#5b21b6", title: "KHỐI 2: THỊ GIÁC MÁY & RASPBERRY PI 4B (A4)" },
+  { id: "z3", x: 650, y: 495, w: 525, h: 560, fill: "#f0fdf4", stroke: "#86efac", titleColor: "#166534", title: "KHỐI 3: DI CHUYỂN BÁM RAY (2x IBT-2 & 2x JGB37-520)" },
+  { id: "z_mcu", x: 1295, y: 505, w: 460, h: 805, fill: "#eff6ff", stroke: "#93c5fd", titleColor: "#1e40af", title: "TRUNG TÂM: ESP32-S3-DEVKITC-1 N8R2 (44 CHÂN)" },
+  { id: "z4", x: 1890, y: 20, w: 880, h: 1175, fill: "#fff7ed", stroke: "#fdba74", titleColor: "#9a3412", title: "KHỐI 4: CÁNH TAY MK2 (3x ĐẾ 1.07 + DRV8825 + NEMA 17) & 1x SERVO MG996R" },
+  { id: "z5", x: 25, y: 1335, w: 2745, h: 540, fill: "#f8fafc", stroke: "#94a3b8", titleColor: "#0f172a", title: "KHỐI 5: BUS I2C WIRE (100kHz), 3x CÔNG TẮC HÀNH TRÌNH KW12-3 & UI" }
+];
+
+/*__MODULES_START__*/
+const MODULES = [
+  {
+    "id": "bat_4s",
+    "bom": "1.17 + 1.18",
+    "name": "Pack Pin 4S 14.8V 10C + BMS 40A & Sạc 16.8V",
+    "kind": "power",
+    "x": 50,
+    "y": 60,
+    "w": 250,
+    "h": 125,
+    "note": "Nguồn chính Li-ion 4S (14.8V danh định, 16.8V đầy) qua giắc XT60E-F. Kèm Adapter sạc 16.8V 2A (đã bỏ BX100).",
+    "pins": [
+      { "id": "POS", "label": "+14.8V (XT60)", "dx": 250, "dy": 46, "side": "right", "volt": "14.8V", "note": "Cực dương tổng vào E-Stop 20A DC" },
+      { "id": "NEG", "label": "GND (-) Pack", "dx": 250, "dy": 94, "side": "right", "volt": "GND", "note": "Cực âm gốc nối trực tiếp Star Ground" }
+    ]
+  },
+  {
+    "id": "estop",
+    "bom": "1.16",
+    "name": "Nút Dừng Khẩn Cấp E-Stop LAY37-02ZS 22mm 2NC",
+    "kind": "power",
+    "x": 360,
+    "y": 60,
+    "w": 220,
+    "h": 125,
+    "note": "Công tắc nấm đỏ 22mm 2 cặp tiếp điểm thường đóng (2NC, 660V 10A). NC1 cắt Nhánh 1, NC2 cắt Nhánh 2+3 (hoặc đấu song song NC1//NC2 ~20A) trên dây dương tổng +14.8V.",
+    "pins": [
+      { "id": "IN", "label": "IN (+14.8V)", "dx": 0, "dy": 46, "side": "left", "volt": "14.8V", "note": "Nhận dương +14.8V từ Pack Pin XT60" },
+      { "id": "OUT", "label": "OUT (+14.8V)", "dx": 110, "dy": 125, "side": "bottom", "volt": "14.8V", "note": "Cấp ra thanh cái +14.8V Nhánh 1" }
+    ]
+  },
+  {
+    "id": "bus_14v",
+    "bom": "Nhánh 1",
+    "name": "Thanh cái +14.8V (Nhánh 1 Động lực)",
+    "kind": "rail_14",
+    "x": 50,
+    "y": 225,
+    "w": 530,
+    "h": 90,
+    "note": "Cầu đấu phân phối +14.8V sau E-Stop cho 2x IBT-2, VMOT 3x DRV8825 (45V), XL4016E1 và WH-468.",
+    "pins": [
+      { "id": "IN", "label": "IN", "dx": 420, "dy": 0, "side": "top", "volt": "14.8V", "note": "Từ ngõ ra E-Stop" },
+      { "id": "CAP_POS", "label": "TỤ/TVS+", "dx": 80, "dy": 90, "side": "bottom", "volt": "14.8V", "note": "Điểm đấu cụm tụ 2x 2200uF 35V + TVS 1.5KE22CA" },
+      { "id": "OUT_XL", "label": "->XL4016", "dx": 170, "dy": 90, "side": "bottom", "volt": "14.8V", "note": "Cấp VIN+ cho XL4016E1" },
+      { "id": "OUT_WH", "label": "->WH468", "dx": 280, "dy": 90, "side": "bottom", "volt": "14.8V", "note": "Cấp VIN+ cho WH-468" },
+      { "id": "OUT_IBT_L", "label": "IBT_L", "dx": 530, "dy": 22, "side": "right", "volt": "14.8V", "note": "B+ IBT-2 Trái" },
+      { "id": "OUT_IBT_R", "label": "IBT_R", "dx": 530, "dy": 38, "side": "right", "volt": "14.8V", "note": "B+ IBT-2 Phải" },
+      { "id": "OUT_DRV0", "label": "DRV0", "dx": 530, "dy": 54, "side": "right", "volt": "14.8V", "note": "VMOT DRV8825 #0 Đế xoay" },
+      { "id": "OUT_DRV1", "label": "DRV1", "dx": 530, "dy": 68, "side": "right", "volt": "14.8V", "note": "VMOT DRV8825 #1 Vai" },
+      { "id": "OUT_DRV2", "label": "DRV2", "dx": 530, "dy": 82, "side": "right", "volt": "14.8V", "note": "VMOT DRV8825 #2 Khuỷu" }
+    ]
+  },
+  {
+    "id": "slot_cap_14v",
+    "bom": "Chừa gắn (Bỏ 1.22)",
+    "name": "Cụm Chừa Tụ Bù & TVS Nhánh 14.8V (BẮT BUỘC)",
+    "kind": "cap_slot",
+    "x": 50,
+    "y": 335,
+    "w": 530,
+    "h": 75,
+    "note": "Chừa cầu đấu domino gắn song song: 2x Tụ hóa 2200uF 35V Low-ESR + Diode TVS 1.5KE22CA + Trở xả 1kR 2W. DRV8825 chịu 45V an toàn hơn nhưng vẫn nên gắn tụ trước khi test tải nặng / E-Stop.",
+    "pins": [
+      { "id": "POS", "label": "+14.8V", "dx": 80, "dy": 0, "side": "top", "volt": "14.8V", "note": "Cực (+) cụm tụ 2200uF 35V + Cathode TVS 1.5KE22CA" },
+      { "id": "NEG", "label": "GND", "dx": 530, "dy": 38, "side": "right", "volt": "GND", "note": "Cực (-) cụm tụ & Anode TVS về Star GND" }
+    ]
+  },
+  {
+    "id": "xl4016",
+    "bom": "1.20",
+    "name": "Buck XL4016E1 8A (Nhánh 2 Servo)",
+    "kind": "buck_6v",
+    "x": 50,
+    "y": 450,
+    "w": 250,
+    "h": 135,
+    "note": "Hạ áp 14.8V -> ĐÚNG 6.00V (±0.05V) không tải rồi nhỏ keo khóa vít biến trở trước khi cắm 1x MG996R.",
+    "pins": [
+      { "id": "IN_P", "label": "IN+", "dx": 120, "dy": 0, "side": "top", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "IN_N", "label": "IN-", "dx": 0, "dy": 96, "side": "left", "volt": "GND", "note": "Mass đầu vào về Star GND" },
+      { "id": "OUT_P", "label": "OUT+ 6.00V", "dx": 250, "dy": 45, "side": "right", "volt": "6.00V", "note": "Ngõ ra 6.00V vào Thanh cái 6V Servo" },
+      { "id": "OUT_N", "label": "OUT-", "dx": 250, "dy": 96, "side": "right", "volt": "GND", "note": "Mass ngõ ra về Star GND" }
+    ]
+  },
+  {
+    "id": "bus_6v",
+    "bom": "Nhánh 2 + Tụ bù",
+    "name": "Thanh cái 6.00V Servo + Chừa Tụ 2200uF 25V",
+    "kind": "rail_6",
+    "x": 330,
+    "y": 450,
+    "w": 250,
+    "h": 135,
+    "note": "Phân phối 6.00V sạch cho 1x MG996R Ngàm kẹp. Khung nét đứt đánh dấu vị trí chừa hàn 1x 2200uF 25V + 104 sát servo.",
+    "pins": [
+      { "id": "IN", "label": "IN 6V", "dx": 0, "dy": 45, "side": "left", "volt": "6.00V", "note": "Từ OUT+ XL4016E1" },
+      { "id": "GND", "label": "GND", "dx": 0, "dy": 96, "side": "left", "volt": "GND", "note": "Nối Star GND" },
+      { "id": "SRV1", "label": "SRV #1", "dx": 250, "dy": 40, "side": "right", "volt": "6.00V", "note": "Cấp 6.00V cho MG996R Ngàm kẹp" }
+    ]
+  },
+  {
+    "id": "wh468",
+    "bom": "1.21",
+    "name": "Ổn áp cố định WH-468 5V 5A (Nhánh 3 Logic)",
+    "kind": "buck_5v",
+    "x": 50,
+    "y": 625,
+    "w": 250,
+    "h": 135,
+    "note": "Ổn áp cố định 5.00V 5A (không biến trở). Đo VOM đạt 4.95-5.15V trước khi cắm RPi 4 & ESP32.",
+    "pins": [
+      { "id": "IN_P", "label": "IN+", "dx": 200, "dy": 0, "side": "top", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "IN_N", "label": "IN-", "dx": 0, "dy": 96, "side": "left", "volt": "GND", "note": "Mass đầu vào về Star GND" },
+      { "id": "OUT_P", "label": "OUT+ 5.00V", "dx": 250, "dy": 45, "side": "right", "volt": "5.00V", "note": "Ngõ ra cố định 5.00V vào Thanh cái 5V" },
+      { "id": "OUT_N", "label": "OUT-", "dx": 250, "dy": 96, "side": "right", "volt": "GND", "note": "Mass ngõ ra về Star GND" }
+    ]
+  },
+  {
+    "id": "bus_5v",
+    "bom": "Nhánh 3 + Tụ bù",
+    "name": "Thanh cái 5.00V + Chừa Tụ 470-1000uF 16V",
+    "kind": "rail_5",
+    "x": 330,
+    "y": 625,
+    "w": 250,
+    "h": 135,
+    "note": "Cấp riêng 5.00V cho RPi 4 USB-C (AWG18-20 <=30cm), Quạt+LED (tách khỏi Pi), ESP32 5V_IN, MPU6050. Chừa hàn 470-1000uF 16V + 104.",
+    "pins": [
+      { "id": "IN", "label": "IN 5V", "dx": 0, "dy": 45, "side": "left", "volt": "5.00V", "note": "Từ WH-468 5.00V" },
+      { "id": "RPI", "label": "RPi USB-C", "dx": 250, "dy": 22, "side": "right", "volt": "5.00V", "note": "Cáp AWG18-20 <=30cm vào cổng USB-C RPi 4B" },
+      { "id": "FAN_LED", "label": "Quạt+LED", "dx": 250, "dy": 46, "side": "right", "volt": "5.00V", "note": "Tách khỏi Pi để tránh sụt dòng cổng USB" },
+      { "id": "ESP", "label": "ESP32 5V", "dx": 250, "dy": 70, "side": "right", "volt": "5.00V", "note": "Vào chân J1-21 (5V_IN) ESP32-S3" },
+      { "id": "MPU", "label": "MPU6050", "dx": 250, "dy": 94, "side": "right", "volt": "5.00V", "note": "VCC 5V cho GY-521 MPU6050 (LDO nội 3.3V)" }
+    ]
+  },
+  {
+    "id": "bus_3v3",
+    "bom": "Rail 3.3V",
+    "name": "Rail Nguồn Logic 3.3V (Từ LDO ESP32-S3 J1-1/2)",
+    "kind": "rail_33",
+    "x": 50,
+    "y": 805,
+    "w": 530,
+    "h": 95,
+    "note": "Cấp 3.3V cho toàn bộ ngoại vi logic 3.3V: 2x IBT-2, 2x Encoder, 3x Đế 1.07. KHÔNG cấp cho MPU6050.",
+    "pins": [
+      { "id": "IN1", "label": "J1-1", "dx": 530, "dy": 22, "side": "right", "volt": "3.3V", "note": "Từ ESP32 J1-1 (3V3)" },
+      { "id": "IN2", "label": "J1-2", "dx": 530, "dy": 44, "side": "right", "volt": "3.3V", "note": "Từ ESP32 J1-2 (3V3)" },
+      { "id": "IBT_L", "label": "IBT_L", "dx": 340, "dy": 0, "side": "top", "volt": "3.3V", "note": "VCC 3.3V + R_EN/L_EN IBT-2 Trái" },
+      { "id": "IBT_R", "label": "IBT_R", "dx": 395, "dy": 0, "side": "top", "volt": "3.3V", "note": "VCC 3.3V + R_EN/L_EN IBT-2 Phải" },
+      { "id": "ENC_L", "label": "ENC_L", "dx": 450, "dy": 0, "side": "top", "volt": "3.3V", "note": "Cấp thẳng 3.3V cho Encoder Trái" },
+      { "id": "ENC_R", "label": "ENC_R", "dx": 505, "dy": 0, "side": "top", "volt": "3.3V", "note": "Cấp thẳng 3.3V cho Encoder Phải" },
+      { "id": "DRV0", "label": "DRV0", "dx": 530, "dy": 66, "side": "right", "volt": "3.3V", "note": "VCC 3.3V Đế 1.07 #0" },
+      { "id": "DRV1", "label": "DRV1", "dx": 530, "dy": 80, "side": "right", "volt": "3.3V", "note": "VCC 3.3V Đế 1.07 #1" },
+      { "id": "DRV2", "label": "DRV2", "dx": 470, "dy": 95, "side": "bottom", "volt": "3.3V", "note": "VCC 3.3V Đế 1.07 #2" }
+    ]
+  },
+  {
+    "id": "star_gnd",
+    "bom": "Mass chung 0V",
+    "name": "STAR GROUND (Điểm Quy Mass Chung 0V)",
+    "kind": "rail_gnd",
+    "x": 50,
+    "y": 940,
+    "w": 530,
+    "h": 125,
+    "note": "Toàn bộ Mass 14.8V / 6V / 5V / 3.3V / 3x KW12-3 quy về 1 điểm duy nhất gần cực (-) Pin 4S chống ground bounce.",
+    "pins": [
+      { "id": "BAT", "label": "BAT-", "dx": 0, "dy": 30, "side": "left", "volt": "GND", "note": "Từ cực (-) Pack Pin 4S" },
+      { "id": "XL", "label": "XL-", "dx": 0, "dy": 60, "side": "left", "volt": "GND", "note": "Từ XL4016E1 GND" },
+      { "id": "WH", "label": "WH-", "dx": 0, "dy": 90, "side": "left", "volt": "GND", "note": "Từ WH-468 GND" },
+      { "id": "CAP14", "label": "CAP-", "dx": 140, "dy": 0, "side": "top", "volt": "GND", "note": "Từ cụm tụ 2200uF 35V + TVS" },
+      { "id": "RPI", "label": "RPi-", "dx": 530, "dy": 20, "side": "right", "volt": "GND", "note": "Mass USB-C RPi 4B" },
+      { "id": "FAN_LED", "label": "Quạt-", "dx": 530, "dy": 42, "side": "right", "volt": "GND", "note": "Mass 2x Quạt & 20 LED 5V" },
+      { "id": "IBT", "label": "IBT-", "dx": 530, "dy": 64, "side": "right", "volt": "GND", "note": "Mass B- và Logic 2x IBT-2" },
+      { "id": "ENC", "label": "ENC-", "dx": 530, "dy": 86, "side": "right", "volt": "GND", "note": "Mass 2x Encoder JGB37-520" },
+      { "id": "ESP", "label": "ESP-", "dx": 530, "dy": 108, "side": "right", "volt": "GND", "note": "Mass ESP32-S3" },
+      { "id": "DRV", "label": "DRV-", "dx": 420, "dy": 125, "side": "bottom", "volt": "GND", "note": "Mass VMOT & Logic 3x Đế DRV8825" },
+      { "id": "SRV", "label": "SRV-", "dx": 320, "dy": 125, "side": "bottom", "volt": "GND", "note": "Mass 1x Servo MG996R" },
+      { "id": "SENS", "label": "SENS-", "dx": 180, "dy": 125, "side": "bottom", "volt": "GND", "note": "Mass MPU6050, LA16-11, 3x KW12-3" }
+    ]
+  },
+  {
+    "id": "cam_c930",
+    "bom": "A1",
+    "name": "Webcam Logitech C930e / C930c",
+    "kind": "camera",
+    "x": 700,
+    "y": 60,
+    "w": 220,
+    "h": 110,
+    "note": "Camera chính Eye-to-Hand (MJPG 640x480 @ 30fps, khóa autofocus). Cắm cổng USB 2.0 ĐEN + kẹp 2x hạt Ferrite 5mm (1.23).",
+    "pins": [
+      { "id": "USB", "label": "USB 2.0 (+2x Ferrite)", "dx": 220, "dy": 55, "side": "right", "volt": "USB", "note": "Cắm cổng USB 2.0 (ĐEN) trên RPi 4B, tránh USB 3.0 xanh" }
+    ]
+  },
+  {
+    "id": "cam_ov5647",
+    "bom": "1.10a",
+    "name": "Camera RPi V1.3 OV5647 5MP",
+    "kind": "camera",
+    "x": 700,
+    "y": 200,
+    "w": 220,
+    "h": 110,
+    "note": "Camera đọc QR khe ray 200mm. Cáp FFC <= 15-20cm vào cổng CSI-2 CAMERA (mặt đồng quay về micro-HDMI1, không cắm cổng DISPLAY).",
+    "pins": [
+      { "id": "CSI", "label": "CSI-2 FFC (Đồng->HDMI1)", "dx": 220, "dy": 55, "side": "right", "volt": "CSI", "note": "Cắm cổng CAMERA CSI-2 trên RPi 4B" }
+    ]
+  },
+  {
+    "id": "fan_led",
+    "bom": "A4 + 1.10b",
+    "name": "2x Quạt vỏ nhôm 5V + 20 LED 5V",
+    "kind": "accessory_5v",
+    "x": 700,
+    "y": 340,
+    "w": 220,
+    "h": 100,
+    "note": "Đấu thẳng thanh cái 5.00V từ WH-468 (1.21) — TÁCH KHỎI RPi 4 để không quá dòng cổng USB 1.2A.",
+    "pins": [
+      { "id": "VCC", "label": "+5.00V", "dx": 0, "dy": 38, "side": "left", "volt": "5.00V", "note": "Từ Thanh cái 5.00V WH-468" },
+      { "id": "GND", "label": "GND", "dx": 0, "dy": 74, "side": "left", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "rpi4",
+    "bom": "A4 + A5",
+    "name": "Raspberry Pi 4B 4GB + MicroSD 32GB (Trixie 64-bit)",
+    "kind": "rpi",
+    "x": 1100,
+    "y": 60,
+    "w": 620,
+    "h": 370,
+    "note": "Máy tính thị giác (/dev/ttyAMA0 PL011). Cấp nguồn qua USB-C (AWG18-20 <=30cm). Pin 2/4 (5V) bọc cách điện không dùng. Tự khởi động cả 2 camera khi boot, stream Read-Only qua Wi-Fi và gửi trạng thái health qua UART1 lên Web Dashboard.",
+    "pins": [
+      { "id": "USB2", "label": "USB 2.0 (Đen)", "dx": 0, "dy": 85, "side": "left", "volt": "USB", "note": "Nhận Logitech C930e (tránh USB 3.0 xanh)" },
+      { "id": "CSI2", "label": "CSI-2 CAMERA", "dx": 0, "dy": 195, "side": "left", "volt": "CSI", "note": "Nhận cáp FFC OV5647 (mặt đồng quay về HDMI1)" },
+      { "id": "USBC_PWR", "label": "USB-C +5V", "dx": 140, "dy": 370, "side": "bottom", "volt": "5.00V", "note": "Từ WH-468 5V 5A (dây AWG18-20 <=30cm)" },
+      { "id": "USBC_GND", "label": "USB-C GND", "dx": 195, "dy": 370, "side": "bottom", "volt": "GND", "note": "Mass nguồn USB-C về Star GND" },
+      { "id": "J8-6", "label": "J8-6 GND", "dx": 375, "dy": 370, "side": "bottom", "volt": "GND", "note": "Header J8 Pin 6 -> ESP32 GND (đầu cái 1x3P liền khối)" },
+      { "id": "J8-8", "label": "J8-8 TXD0 (GPIO14)", "dx": 455, "dy": 370, "side": "bottom", "volt": "3.3V UART", "note": "RPi TX -> cắm thẳng ESP32 GPIO18 (RX). Rút giắc khi nạp USB ESP32" },
+      { "id": "J8-10", "label": "J8-10 RXD0 (GPIO15)", "dx": 545, "dy": 370, "side": "bottom", "volt": "3.3V UART", "note": "RPi RX <- cắm thẳng ESP32 GPIO17 (TX)" }
+    ]
+  },
+  {
+    "id": "mot_l",
+    "bom": "A2 (Trái)",
+    "name": "JGB37-520 + Encoder Trái",
+    "kind": "motor_dc",
+    "x": 680,
+    "y": 545,
+    "w": 190,
+    "h": 165,
+    "note": "Động cơ 12V bánh sau trái (khóa PWM <= 80%). Cấp thẳng Encoder 3.3V đưa về GPIO10/11 (PCNT0).",
+    "pins": [
+      { "id": "MP", "label": "M+", "dx": 190, "dy": 38, "side": "right", "volt": "14.8V PWM", "note": "Nối M+ IBT-2 Trái" },
+      { "id": "MM", "label": "M-", "dx": 190, "dy": 64, "side": "right", "volt": "14.8V PWM", "note": "Nối M- IBT-2 Trái" },
+      { "id": "ENC_VCC", "label": "ENC 3V3", "dx": 0, "dy": 100, "side": "left", "volt": "3.3V", "note": "Cấp thẳng 3.3V từ Rail 3.3V" },
+      { "id": "ENC_GND", "label": "ENC GND", "dx": 0, "dy": 128, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "ENC_A", "label": "ENC A", "dx": 190, "dy": 112, "side": "right", "volt": "3.3V PCNT", "note": "Về ESP32 GPIO10 (PCNT0 Ch0)" },
+      { "id": "ENC_B", "label": "ENC B", "dx": 190, "dy": 140, "side": "right", "volt": "3.3V PCNT", "note": "Về ESP32 GPIO11 (PCNT0 Ch1)" }
+    ]
+  },
+  {
+    "id": "ibt_l",
+    "bom": "A3 (Trái)",
+    "name": "Cầu H IBT-2 Trái (BTS7960)",
+    "kind": "ibt2",
+    "x": 930,
+    "y": 540,
+    "w": 210,
+    "h": 205,
+    "note": "Cấp VCC = 3.3V, gộp R_EN + L_EN = 3.3V. Khóa cứng PWM <= 80% trên GPIO4/5 (cắm thẳng, test bánh đứng im khi chưa cắm ESP32).",
+    "pins": [
+      { "id": "BP", "label": "B+ 14.8V", "dx": 0, "dy": 36, "side": "left", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "BM", "label": "B- GND", "dx": 0, "dy": 62, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "MP", "label": "M+", "dx": 0, "dy": 94, "side": "left", "volt": "14.8V PWM", "note": "Ra M+ JGB37-520 Trái" },
+      { "id": "MM", "label": "M-", "dx": 0, "dy": 120, "side": "left", "volt": "14.8V PWM", "note": "Ra M- JGB37-520 Trái" },
+      { "id": "RPWM", "label": "RPWM", "dx": 210, "dy": 56, "side": "right", "volt": "3.3V PWM", "note": "Từ ESP32 GPIO4 (L_RPWM <=80%)" },
+      { "id": "LPWM", "label": "LPWM", "dx": 210, "dy": 86, "side": "right", "volt": "3.3V PWM", "note": "Từ ESP32 GPIO5 (L_LPWM <=80%)" },
+      { "id": "VCC", "label": "VCC/EN 3V3", "dx": 210, "dy": 134, "side": "right", "volt": "3.3V", "note": "Cấp 3.3V từ Rail 3.3V (nối chung R_EN, L_EN)" },
+      { "id": "GND", "label": "GND", "dx": 210, "dy": 164, "side": "right", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "mot_r",
+    "bom": "A2 (Phải)",
+    "name": "JGB37-520 + Encoder Phải",
+    "kind": "motor_dc",
+    "x": 680,
+    "y": 805,
+    "w": 190,
+    "h": 165,
+    "note": "Động cơ 12V bánh sau phải (khóa PWM <= 80%). Encoder Hall cấp 3.3V đưa về GPIO12/13 (PCNT1).",
+    "pins": [
+      { "id": "MP", "label": "M+", "dx": 190, "dy": 38, "side": "right", "volt": "14.8V PWM", "note": "Nối M+ IBT-2 Phải" },
+      { "id": "MM", "label": "M-", "dx": 190, "dy": 64, "side": "right", "volt": "14.8V PWM", "note": "Nối M- IBT-2 Phải" },
+      { "id": "ENC_VCC", "label": "ENC 3V3", "dx": 0, "dy": 100, "side": "left", "volt": "3.3V", "note": "Cấp thẳng 3.3V từ Rail 3.3V" },
+      { "id": "ENC_GND", "label": "ENC GND", "dx": 0, "dy": 128, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "ENC_A", "label": "ENC A", "dx": 190, "dy": 112, "side": "right", "volt": "3.3V PCNT", "note": "Về ESP32 GPIO12 (PCNT1 Ch0)" },
+      { "id": "ENC_B", "label": "ENC B", "dx": 190, "dy": 140, "side": "right", "volt": "3.3V PCNT", "note": "Về ESP32 GPIO13 (PCNT1 Ch1)" }
+    ]
+  },
+  {
+    "id": "ibt_r",
+    "bom": "A3 (Phải)",
+    "name": "Cầu H IBT-2 Phải (BTS7960)",
+    "kind": "ibt2",
+    "x": 930,
+    "y": 800,
+    "w": 210,
+    "h": 205,
+    "note": "Cấp VCC = 3.3V, gộp R_EN + L_EN = 3.3V. Khóa cứng PWM <= 80% trên GPIO6/7 (cắm thẳng, test bánh đứng im khi chưa cắm ESP32).",
+    "pins": [
+      { "id": "BP", "label": "B+ 14.8V", "dx": 0, "dy": 36, "side": "left", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "BM", "label": "B- GND", "dx": 0, "dy": 62, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "MP", "label": "M+", "dx": 0, "dy": 94, "side": "left", "volt": "14.8V PWM", "note": "Ra M+ JGB37-520 Phải" },
+      { "id": "MM", "label": "M-", "dx": 0, "dy": 120, "side": "left", "volt": "14.8V PWM", "note": "Ra M- JGB37-520 Phải" },
+      { "id": "RPWM", "label": "RPWM", "dx": 210, "dy": 56, "side": "right", "volt": "3.3V PWM", "note": "Từ ESP32 GPIO6 (R_RPWM <=80%)" },
+      { "id": "LPWM", "label": "LPWM", "dx": 210, "dy": 86, "side": "right", "volt": "3.3V PWM", "note": "Từ ESP32 GPIO7 (R_LPWM <=80%)" },
+      { "id": "VCC", "label": "VCC/EN 3V3", "dx": 210, "dy": 134, "side": "right", "volt": "3.3V", "note": "Cấp 3.3V từ Rail 3.3V (nối chung R_EN, L_EN)" },
+      { "id": "GND", "label": "GND", "dx": 210, "dy": 164, "side": "right", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "esp32",
+    "bom": "1.03",
+    "name": "ESP32-S3-DevKitC-1 N8R2 (44 Chân)",
+    "kind": "esp32",
+    "x": 1360,
+    "y": 550,
+    "w": 330,
+    "h": 740,
+    "note": "MCU chấp hành 24/36 GPIO sạch (0 cắt mạch · 0 trở rời). Dự phòng GPIO3, 15, 16, 20, 21. CẤM GPIO35-37 (PSRAM). TRỐNG GPIO43/44 (UART0) & 45/46 (Strap). Dán băng keo bịt cổng USB OTG vì GPIO19 dùng cho KW12-3 Khuỷu!",
+    "pins": [
+      { "id": "J1-1", "label": "J1-1 3V3", "dx": 0, "dy": 66, "side": "left", "volt": "3.3V", "note": "Cấp ra Rail 3.3V logic" },
+      { "id": "J1-2", "label": "J1-2 3V3", "dx": 0, "dy": 94, "side": "left", "volt": "3.3V", "note": "Chia tải ra Rail 3.3V logic" },
+      { "id": "J1-3", "label": "J1-3 RST (NC)", "dx": 0, "dy": 122, "side": "left", "volt": "NC", "note": "CHIP_PU — Để trống không nối ngoài" },
+      { "id": "J1-4", "label": "J1-4 GPIO4 L_RPWM", "dx": 0, "dy": 150, "side": "left", "volt": "3.3V PWM", "note": "IBT-2 Trái RPWM (khóa <=80%)" },
+      { "id": "J1-5", "label": "J1-5 GPIO5 L_LPWM", "dx": 0, "dy": 178, "side": "left", "volt": "3.3V PWM", "note": "IBT-2 Trái LPWM (khóa <=80%)" },
+      { "id": "J1-6", "label": "J1-6 GPIO6 R_RPWM", "dx": 0, "dy": 206, "side": "left", "volt": "3.3V PWM", "note": "IBT-2 Phải RPWM (khóa <=80%)" },
+      { "id": "J1-7", "label": "J1-7 GPIO7 R_LPWM", "dx": 0, "dy": 234, "side": "left", "volt": "3.3V PWM", "note": "IBT-2 Phải LPWM (khóa <=80%)" },
+      { "id": "J1-8", "label": "J1-8 GPIO15 DỰ PHÒNG", "dx": 0, "dy": 262, "side": "left", "volt": "NC", "note": "DỰ PHÒNG (NC) — giải phóng do đổi sang DRV8825" },
+      { "id": "J1-9", "label": "J1-9 GPIO16 DỰ PHÒNG", "dx": 0, "dy": 290, "side": "left", "volt": "NC", "note": "DỰ PHÒNG (NC) — giải phóng do đổi sang DRV8825" },
+      { "id": "J1-10", "label": "J1-10 GPIO17 RPI_TX", "dx": 0, "dy": 318, "side": "left", "volt": "3.3V UART1", "note": "Cắm thẳng -> RPi J8 Pin 10 (RXD0). Rút giắc khi nạp USB ESP32" },
+      { "id": "J1-11", "label": "J1-11 GPIO18 RPI_RX", "dx": 0, "dy": 346, "side": "left", "volt": "3.3V UART1", "note": "Cắm thẳng <- RPi J8 Pin 8 (TXD0)" },
+      { "id": "J1-12", "label": "J1-12 GPIO8 I2C0_SDA", "dx": 0, "dy": 374, "side": "left", "volt": "3.3V I2C0", "note": "Bus Wire (100kHz) -> MPU6050 (0x68)" },
+      { "id": "J1-13", "label": "J1-13 GPIO3 DỰ PHÒNG", "dx": 0, "dy": 402, "side": "left", "volt": "NC", "note": "DỰ PHÒNG (NC) — giải phóng do bỏ công tắc MTS-102" },
+      { "id": "J1-14", "label": "J1-14 GPIO46 BỎ TRỐNG", "dx": 0, "dy": 430, "side": "left", "volt": "STRAP NC", "note": "BỎ TRỐNG — Chân Strapping Boot/ROM Log" },
+      { "id": "J1-15", "label": "J1-15 GPIO9 I2C0_SCL", "dx": 0, "dy": 458, "side": "left", "volt": "3.3V I2C0", "note": "Bus Wire (100kHz) -> MPU6050 (0x68)" },
+      { "id": "J1-16", "label": "J1-16 GPIO10 ENC_L_A", "dx": 0, "dy": 486, "side": "left", "volt": "3.3V PCNT0", "note": "Encoder Trái Kênh A (bắt buộc 3.3V)" },
+      { "id": "J1-17", "label": "J1-17 GPIO11 ENC_L_B", "dx": 0, "dy": 514, "side": "left", "volt": "3.3V PCNT0", "note": "Encoder Trái Kênh B (bắt buộc 3.3V)" },
+      { "id": "J1-18", "label": "J1-18 GPIO12 ENC_R_A", "dx": 0, "dy": 542, "side": "left", "volt": "3.3V PCNT1", "note": "Encoder Phải Kênh A (bắt buộc 3.3V)" },
+      { "id": "J1-19", "label": "J1-19 GPIO13 ENC_R_B", "dx": 0, "dy": 570, "side": "left", "volt": "3.3V PCNT1", "note": "Encoder Phải Kênh B (bắt buộc 3.3V)" },
+      { "id": "J1-20", "label": "J1-20 GPIO14 SRV_GRIP", "dx": 0, "dy": 598, "side": "left", "volt": "3.3V PWM", "note": "PWM 50Hz -> 1x MG996R Ngàm kẹp C" },
+      { "id": "J1-21", "label": "J1-21 5V_IN", "dx": 0, "dy": 626, "side": "left", "volt": "5.00V", "note": "Từ WH-468 5V 5A (rút pin trước khi cắm USB)" },
+      { "id": "J1-22", "label": "J1-22 GND", "dx": 0, "dy": 654, "side": "left", "volt": "GND", "note": "Star Ground 0V" },
+
+      { "id": "J3-1", "label": "J3-1 GND", "dx": 330, "dy": 66, "side": "right", "volt": "GND", "note": "Star Ground 0V" },
+      { "id": "J3-2", "label": "J3-2 GPIO43 U0TXD", "dx": 330, "dy": 94, "side": "right", "volt": "UART0 NC", "note": "Giữ nguyên nạp/debug USB — KHÔNG đấu ngoài" },
+      { "id": "J3-3", "label": "J3-3 GPIO44 U0RXD", "dx": 330, "dy": 122, "side": "right", "volt": "UART0 NC", "note": "Giữ nguyên nạp/debug USB — KHÔNG đấu ngoài" },
+      { "id": "J3-4", "label": "J3-4 GPIO1 LIMIT_BASE", "dx": 330, "dy": 150, "side": "right", "volt": "3.3V IN", "note": "KW12-3 #0 Đế xoay (NC -> GND, INPUT_PULLUP)" },
+      { "id": "J3-5", "label": "J3-5 GPIO2 LIMIT_SHLD", "dx": 330, "dy": 178, "side": "right", "volt": "3.3V IN", "note": "KW12-3 #1 Khớp Vai (NC -> GND, INPUT_PULLUP)" },
+      { "id": "J3-6", "label": "J3-6 GPIO42 BASE_STEP", "dx": 330, "dy": 206, "side": "right", "volt": "3.3V STEP", "note": "DRV8825 #0 Đế xoay STEP" },
+      { "id": "J3-7", "label": "J3-7 GPIO41 BASE_DIR", "dx": 330, "dy": 234, "side": "right", "volt": "3.3V DIR", "note": "DRV8825 #0 Đế xoay DIR" },
+      { "id": "J3-8", "label": "J3-8 GPIO40 SHLD_STEP", "dx": 330, "dy": 262, "side": "right", "volt": "3.3V STEP", "note": "DRV8825 #1 Khớp Vai STEP" },
+      { "id": "J3-9", "label": "J3-9 GPIO39 SHLD_DIR", "dx": 330, "dy": 290, "side": "right", "volt": "3.3V DIR", "note": "DRV8825 #1 Khớp Vai DIR" },
+      { "id": "J3-10", "label": "J3-10 GPIO38 ELBW_DIR", "dx": 330, "dy": 318, "side": "right", "volt": "3.3V DIR", "note": "DRV8825 #2 Khớp Khuỷu DIR" },
+      { "id": "J3-11", "label": "J3-11 GPIO37 CẤM PSRAM", "dx": 330, "dy": 346, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — Octal PSRAM 8MB" },
+      { "id": "J3-12", "label": "J3-12 GPIO36 CẤM PSRAM", "dx": 330, "dy": 374, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — Octal PSRAM 8MB" },
+      { "id": "J3-13", "label": "J3-13 GPIO35 CẤM PSRAM", "dx": 330, "dy": 402, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — Octal PSRAM 8MB" },
+      { "id": "J3-14", "label": "J3-14 GPIO0 BTN_START", "dx": 330, "dy": 430, "side": "right", "volt": "3.3V IN", "note": "LA16-11 Start (NO-GND). Không nhấn giữ khi bật nguồn" },
+      { "id": "J3-15", "label": "J3-15 GPIO45 BỎ TRỐNG", "dx": 330, "dy": 458, "side": "right", "volt": "STRAP NC", "note": "TUYỆT ĐỐI BỎ TRỐNG — Strapping VDD_SPI" },
+      { "id": "J3-16", "label": "J3-16 GPIO48 STEP_EN", "dx": 330, "dy": 486, "side": "right", "volt": "3.3V EN", "note": "EN chung 3x DRV8825 (cắm thẳng, khởi tạo đầu setup)" },
+      { "id": "J3-17", "label": "J3-17 GPIO47 ELBW_STEP", "dx": 330, "dy": 514, "side": "right", "volt": "3.3V STEP", "note": "DRV8825 #2 Khớp Khuỷu STEP" },
+      { "id": "J3-18", "label": "J3-18 GPIO21 DỰ PHÒNG", "dx": 330, "dy": 542, "side": "right", "volt": "NC", "note": "DỰ PHÒNG (NC) — giải phóng do bỏ servo cửa xả MG996R #2" },
+      { "id": "J3-19", "label": "J3-19 GPIO20 DỰ PHÒNG", "dx": 330, "dy": 570, "side": "right", "volt": "NC", "note": "DỰ PHÒNG (NC) — giải phóng do bỏ TCRT5000 (giữ tắt USB OTG)" },
+      { "id": "J3-20", "label": "J3-20 GPIO19 LIMIT_ELBW", "dx": 330, "dy": 598, "side": "right", "volt": "3.3V IN", "note": "KW12-3 #2 Khớp Khuỷu (NC -> GND, INPUT_PULLUP; tắt USB OTG)" },
+      { "id": "J3-21", "label": "J3-21 GND", "dx": 330, "dy": 626, "side": "right", "volt": "GND", "note": "Star Ground 0V" },
+      { "id": "J3-22", "label": "J3-22 GND", "dx": 330, "dy": 654, "side": "right", "volt": "GND", "note": "Nối RPi J8-6 GND (UART1 ref)" }
+    ]
+  },
+  {
+    "id": "drv_0",
+    "bom": "1.07 + 1.06 (#0)",
+    "name": "Đế 1.07 + DRV8825 #0 (Đế xoay | 1/16)",
+    "kind": "drv",
+    "dip": ["OFF", "OFF", "ON"],
+    "addr": 0,
+    "vref": "0.35-0.40V",
+    "x": 1940,
+    "y": 60,
+    "w": 360,
+    "h": 245,
+    "note": "DIP: MS1=OFF, MS2=OFF, MS3=ON (1/16 step; hoặc ON/ON/ON = 1/32). CẮM ZIN KHÔNG cắt RST-SLP! Chú ý vít Vref phía chân EN, chỉnh Vref=0.35-0.40V không tải.",
+    "pins": [
+      { "id": "EN", "label": "EN", "dx": 0, "dy": 54, "side": "left", "volt": "3.3V EN", "note": "Từ GPIO48 (cắm thẳng, Active LOW)" },
+      { "id": "STEP", "label": "STEP", "dx": 0, "dy": 82, "side": "left", "volt": "3.3V STEP", "note": "Từ GPIO42 (BASE_STEP)" },
+      { "id": "DIR", "label": "DIR", "dx": 0, "dy": 110, "side": "left", "volt": "3.3V DIR", "note": "Từ GPIO41 (BASE_DIR)" },
+      { "id": "VIO", "label": "VCC 3V3 (DIP)", "dx": 0, "dy": 168, "side": "left", "volt": "3.3V", "note": "Từ Rail 3.3V cấp cho DIP MS1/2/3" },
+      { "id": "GND_L", "label": "GND_L", "dx": 0, "dy": 196, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "VMOT", "label": "VMOT 14.8V (45V)", "dx": 0, "dy": 222, "side": "left", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "GND_M", "label": "GND_M", "dx": 180, "dy": 245, "side": "bottom", "volt": "GND", "note": "Mass công suất VMOT về Star GND" },
+      { "id": "2B", "label": "2B", "dx": 360, "dy": 66, "side": "right", "volt": "14.8V", "note": "Cuộn B- NEMA 17 #0" },
+      { "id": "2A", "label": "2A", "dx": 360, "dy": 100, "side": "right", "volt": "14.8V", "note": "Cuộn B+ NEMA 17 #0" },
+      { "id": "1A", "label": "1A", "dx": 360, "dy": 134, "side": "right", "volt": "14.8V", "note": "Cuộn A+ NEMA 17 #0" },
+      { "id": "1B", "label": "1B", "dx": 360, "dy": 168, "side": "right", "volt": "14.8V", "note": "Cuộn A- NEMA 17 #0" }
+    ]
+  },
+  {
+    "id": "nema_0",
+    "bom": "1.05",
+    "name": "NEMA 17 #0 — 17HS4401 (Đế xoay GT2 1:3)",
+    "kind": "nema",
+    "x": 2450,
+    "y": 95,
+    "w": 280,
+    "h": 180,
+    "note": "Động cơ bước trục Đế xoay, truyền đai GT2 tỷ số 1:3.",
+    "pins": [
+      { "id": "BM", "label": "B- (2B)", "dx": 0, "dy": 38, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #0 (2B)" },
+      { "id": "BP", "label": "B+ (2A)", "dx": 0, "dy": 72, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #0 (2A)" },
+      { "id": "AP", "label": "A+ (1A)", "dx": 0, "dy": 106, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #0 (1A)" },
+      { "id": "AM", "label": "A- (1B)", "dx": 0, "dy": 140, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #0 (1B)" }
+    ]
+  },
+  {
+    "id": "drv_1",
+    "bom": "1.07 + 1.06 (#1)",
+    "name": "Đế 1.07 + DRV8825 #1 (Khớp Vai | 1/16)",
+    "kind": "drv",
+    "dip": ["OFF", "OFF", "ON"],
+    "addr": 1,
+    "vref": "0.40-0.45V",
+    "x": 1940,
+    "y": 365,
+    "w": 360,
+    "h": 245,
+    "note": "DIP: MS1=OFF, MS2=OFF, MS3=ON (1/16 step). CẮM ZIN KHÔNG cắt RST-SLP! Vít Vref phía chân EN, chỉnh 0.40-0.45V không tải (mát gá PETG).",
+    "pins": [
+      { "id": "EN", "label": "EN", "dx": 0, "dy": 54, "side": "left", "volt": "3.3V EN", "note": "Từ GPIO48 chung" },
+      { "id": "STEP", "label": "STEP", "dx": 0, "dy": 82, "side": "left", "volt": "3.3V STEP", "note": "Từ GPIO40 (SHLD_STEP)" },
+      { "id": "DIR", "label": "DIR", "dx": 0, "dy": 110, "side": "left", "volt": "3.3V DIR", "note": "Từ GPIO39 (SHLD_DIR)" },
+      { "id": "VIO", "label": "VCC 3V3 (DIP)", "dx": 0, "dy": 168, "side": "left", "volt": "3.3V", "note": "Từ Rail 3.3V" },
+      { "id": "GND_L", "label": "GND_L", "dx": 0, "dy": 196, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "VMOT", "label": "VMOT 14.8V (45V)", "dx": 0, "dy": 222, "side": "left", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "GND_M", "label": "GND_M", "dx": 180, "dy": 245, "side": "bottom", "volt": "GND", "note": "Mass VMOT về Star GND" },
+      { "id": "2B", "label": "2B", "dx": 360, "dy": 66, "side": "right", "volt": "14.8V", "note": "Cuộn B- NEMA 17 #1" },
+      { "id": "2A", "label": "2A", "dx": 360, "dy": 100, "side": "right", "volt": "14.8V", "note": "Cuộn B+ NEMA 17 #1" },
+      { "id": "1A", "label": "1A", "dx": 360, "dy": 134, "side": "right", "volt": "14.8V", "note": "Cuộn A+ NEMA 17 #1" },
+      { "id": "1B", "label": "1B", "dx": 360, "dy": 168, "side": "right", "volt": "14.8V", "note": "Cuộn A- NEMA 17 #1" }
+    ]
+  },
+  {
+    "id": "nema_1",
+    "bom": "1.04a",
+    "name": "NEMA 17 #1 — 42HS4013A4-XG14 (Khớp Vai 1:14)",
+    "kind": "nema",
+    "x": 2450,
+    "y": 400,
+    "w": 280,
+    "h": 180,
+    "note": "Động cơ bước hộp số hành tinh 1:14 cho Khớp Vai.",
+    "pins": [
+      { "id": "BM", "label": "B- (2B)", "dx": 0, "dy": 38, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #1 (2B)" },
+      { "id": "BP", "label": "B+ (2A)", "dx": 0, "dy": 72, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #1 (2A)" },
+      { "id": "AP", "label": "A+ (1A)", "dx": 0, "dy": 106, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #1 (1A)" },
+      { "id": "AM", "label": "A- (1B)", "dx": 0, "dy": 140, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #1 (1B)" }
+    ]
+  },
+  {
+    "id": "drv_2",
+    "bom": "1.07 + 1.06 (#2)",
+    "name": "Đế 1.07 + DRV8825 #2 (Khớp Khuỷu | 1/16)",
+    "kind": "drv",
+    "dip": ["OFF", "OFF", "ON"],
+    "addr": 2,
+    "vref": "0.40-0.45V",
+    "x": 1940,
+    "y": 670,
+    "w": 360,
+    "h": 245,
+    "note": "DIP: MS1=OFF, MS2=OFF, MS3=ON (1/16 step). CẮM ZIN KHÔNG cắt RST-SLP! Vít Vref phía chân EN, chỉnh 0.40-0.45V không tải (mát gá PETG).",
+    "pins": [
+      { "id": "EN", "label": "EN", "dx": 0, "dy": 54, "side": "left", "volt": "3.3V EN", "note": "Từ GPIO48 chung" },
+      { "id": "STEP", "label": "STEP", "dx": 0, "dy": 82, "side": "left", "volt": "3.3V STEP", "note": "Từ GPIO47 (ELBW_STEP)" },
+      { "id": "DIR", "label": "DIR", "dx": 0, "dy": 110, "side": "left", "volt": "3.3V DIR", "note": "Từ GPIO38 (ELBW_DIR)" },
+      { "id": "VIO", "label": "VCC 3V3 (DIP)", "dx": 0, "dy": 168, "side": "left", "volt": "3.3V", "note": "Từ Rail 3.3V" },
+      { "id": "GND_L", "label": "GND_L", "dx": 0, "dy": 196, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "VMOT", "label": "VMOT 14.8V (45V)", "dx": 0, "dy": 222, "side": "left", "volt": "14.8V", "note": "Từ Thanh cái +14.8V" },
+      { "id": "GND_M", "label": "GND_M", "dx": 180, "dy": 245, "side": "bottom", "volt": "GND", "note": "Mass VMOT về Star GND" },
+      { "id": "2B", "label": "2B", "dx": 360, "dy": 66, "side": "right", "volt": "14.8V", "note": "Cuộn B- NEMA 17 #2" },
+      { "id": "2A", "label": "2A", "dx": 360, "dy": 100, "side": "right", "volt": "14.8V", "note": "Cuộn B+ NEMA 17 #2" },
+      { "id": "1A", "label": "1A", "dx": 360, "dy": 134, "side": "right", "volt": "14.8V", "note": "Cuộn A+ NEMA 17 #2" },
+      { "id": "1B", "label": "1B", "dx": 360, "dy": 168, "side": "right", "volt": "14.8V", "note": "Cuộn A- NEMA 17 #2" }
+    ]
+  },
+  {
+    "id": "nema_2",
+    "bom": "1.04b",
+    "name": "NEMA 17 #2 — 42HS4013A4-XG14 (Khớp Khuỷu 1:14)",
+    "kind": "nema",
+    "x": 2450,
+    "y": 705,
+    "w": 280,
+    "h": 180,
+    "note": "Động cơ bước hộp số hành tinh 1:14 cho Khớp Khuỷu.",
+    "pins": [
+      { "id": "BM", "label": "B- (2B)", "dx": 0, "dy": 38, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #2 (2B)" },
+      { "id": "BP", "label": "B+ (2A)", "dx": 0, "dy": 72, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #2 (2A)" },
+      { "id": "AP", "label": "A+ (1A)", "dx": 0, "dy": 106, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #2 (1A)" },
+      { "id": "AM", "label": "A- (1B)", "dx": 0, "dy": 140, "side": "left", "volt": "14.8V", "note": "Từ DRV8825 #2 (1B)" }
+    ]
+  },
+  {
+    "id": "srv_grip",
+    "bom": "A6",
+    "name": "Servo MG996R — Ngàm kẹp chữ C",
+    "kind": "servo",
+    "x": 1940,
+    "y": 995,
+    "w": 345,
+    "h": 165,
+    "note": "Cấp ĐÚNG 6.00V từ XL4016E1 (tuyệt đối không 7.4V!). Tín hiệu PWM 50Hz từ ESP32 GPIO14 (chỉ dùng 1x MG996R cho hàm kẹp).",
+    "pins": [
+      { "id": "PWM", "label": "PWM (Cam/Vàng)", "dx": 0, "dy": 48, "side": "left", "volt": "3.3V PWM", "note": "Từ ESP32 J1-20 GPIO14" },
+      { "id": "VCC", "label": "VCC 6.00V (Đỏ)", "dx": 0, "dy": 88, "side": "left", "volt": "6.00V", "note": "Từ Thanh cái 6.00V XL4016E1" },
+      { "id": "GND", "label": "GND (Nâu)", "dx": 0, "dy": 128, "side": "left", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "sw_ui",
+    "bom": "1.15",
+    "name": "Nút Start LA16-11 (Đã bỏ MTS-102)",
+    "kind": "ui_sw",
+    "x": 50,
+    "y": 1395,
+    "w": 310,
+    "h": 195,
+    "note": "LA16-11 (NO-GND) -> GPIO0 (không bấm giữ lúc bật nguồn; Cutoff 230s). Giữ Wi-Fi bật Read-Only xem 2 camera khi thi đấu.",
+    "pins": [
+      { "id": "START_NO", "label": "LA16-11 NO", "dx": 310, "dy": 52, "side": "right", "volt": "3.3V IN", "note": "Về ESP32 J3-14 GPIO0 (INPUT_PULLUP)" },
+      { "id": "GND", "label": "GND chung", "dx": 310, "dy": 152, "side": "right", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "mpu6050",
+    "bom": "A7",
+    "name": "IMU GY-521 MPU6050 (Addr 0x68)",
+    "kind": "sensor_5v",
+    "x": 440,
+    "y": 1395,
+    "w": 300,
+    "h": 185,
+    "note": "Bus Wire (I2C0 100kHz | GPIO8/9). Cấp VCC = 5.00V từ WH-468 (LDO nội kéo I2C lên 3.3V). Dây xoắn ~30–35cm (mũi trước tầng 2 -> ESP32, xa dây động lực).",
+    "pins": [
+      { "id": "VCC", "label": "VCC 5.00V", "dx": 0, "dy": 46, "side": "left", "volt": "5.00V", "note": "Từ Thanh cái 5.00V WH-468" },
+      { "id": "GND", "label": "GND", "dx": 0, "dy": 88, "side": "left", "volt": "GND", "note": "Về Star GND" },
+      { "id": "SDA", "label": "SDA (0x68)", "dx": 300, "dy": 74, "side": "right", "volt": "3.3V I2C0", "note": "Về ESP32 J1-12 GPIO8 (Wire)" },
+      { "id": "SCL", "label": "SCL (0x68)", "dx": 300, "dy": 122, "side": "right", "volt": "3.3V I2C0", "note": "Về ESP32 J1-15 GPIO9 (Wire)" }
+    ]
+  },
+  {
+    "id": "kw12_0",
+    "bom": "1.09 (#0)",
+    "name": "KW12-3 #0 — Đế xoay (LIMIT_BASE)",
+    "kind": "ui_sw",
+    "x": 1180,
+    "y": 1395,
+    "w": 310,
+    "h": 150,
+    "note": "Công tắc hành trình cần con lăn 250V 5A. Đấu chân NC -> GND (COM về Star GND, NC về GPIO1 INPUT_PULLUP). Chạm/đứt dây = HIGH.",
+    "pins": [
+      { "id": "NC", "label": "NC (GPIO1)", "dx": 0, "dy": 54, "side": "left", "volt": "3.3V IN", "note": "Về ESP32 J3-4 GPIO1 (INPUT_PULLUP)" },
+      { "id": "COM", "label": "COM (GND)", "dx": 0, "dy": 106, "side": "left", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "kw12_1",
+    "bom": "1.09 (#1)",
+    "name": "KW12-3 #1 — Khớp Vai (LIMIT_SHLD)",
+    "kind": "ui_sw",
+    "x": 1620,
+    "y": 1395,
+    "w": 310,
+    "h": 150,
+    "note": "Công tắc hành trình cần con lăn 250V 5A. Đấu chân NC -> GND (COM về Star GND, NC về GPIO2 INPUT_PULLUP). Chạm/đứt dây = HIGH.",
+    "pins": [
+      { "id": "NC", "label": "NC (GPIO2)", "dx": 0, "dy": 54, "side": "left", "volt": "3.3V IN", "note": "Về ESP32 J3-5 GPIO2 (INPUT_PULLUP)" },
+      { "id": "COM", "label": "COM (GND)", "dx": 0, "dy": 106, "side": "left", "volt": "GND", "note": "Về Star GND" }
+    ]
+  },
+  {
+    "id": "kw12_2",
+    "bom": "1.09 (#2)",
+    "name": "KW12-3 #2 — Khớp Khuỷu (LIMIT_ELBW)",
+    "kind": "ui_sw",
+    "x": 2060,
+    "y": 1395,
+    "w": 310,
+    "h": 150,
+    "note": "Công tắc hành trình cần con lăn 250V 5A. Đấu chân NC -> GND (COM về Star GND, NC về GPIO19 INPUT_PULLUP). Tắt USB OTG.",
+    "pins": [
+      { "id": "NC", "label": "NC (GPIO19)", "dx": 0, "dy": 54, "side": "left", "volt": "3.3V IN", "note": "Về ESP32 J3-20 GPIO19 (INPUT_PULLUP)" },
+      { "id": "COM", "label": "COM (GND)", "dx": 0, "dy": 106, "side": "left", "volt": "GND", "note": "Về Star GND" }
+    ]
+  }
+];
+/*__MODULES_END__*/
+
+/*__WIRES_START__*/
+const WIRES = [
+  // ===== LAYER 1: POWER & STAR GROUND =====
+  { "id": "w_bat_pos", "layer": "power", "colorType": "v14", "from": "bat_4s:POS", "to": "estop:IN", "via": [], "voltage": "14.8V", "name": "+14.8V Pin 4S -> E-Stop", "note": "Dây nguồn chính qua XT60E-F vào tiếp điểm thường đóng E-Stop 20A DC." },
+  { "id": "w_estop_out", "layer": "power", "colorType": "v14", "from": "estop:OUT", "to": "bus_14v:IN", "via": [], "voltage": "14.8V", "name": "E-Stop -> Thanh cái +14.8V", "note": "Cắt cứng dây Dương tổng trước mọi nhánh tải." },
+  { "id": "w_14v_cap", "layer": "power", "colorType": "v14", "from": "bus_14v:CAP_POS", "to": "slot_cap_14v:POS", "via": [], "voltage": "14.8V", "name": "Thanh cái 14.8V -> Cụm Tụ 2200uF + TVS", "note": "Chừa cầu đấu gắn 2x 2200uF 35V Low-ESR + TVS 1.5KE22CA + 1kR 2W. CHỈ test E-Stop rơi tay sau khi gắn cụm này!" },
+  { "id": "w_14v_xl", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_XL", "to": "xl4016:IN_P", "via": [[220,326],[170,326],[170,432]], "voltage": "14.8V", "name": "+14.8V -> Buck XL4016E1 (Nhánh 2)", "note": "Nguồn đầu vào cho mạch hạ áp 6.00V Servo." },
+  { "id": "w_14v_wh", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_WH", "to": "wh468:IN_P", "via": [[330,324],[315,324],[315,606],[250,606]], "voltage": "14.8V", "name": "+14.8V -> Ổn áp WH-468 (Nhánh 3)", "note": "Nguồn đầu vào cho ổn áp cố định 5.00V 5A." },
+  { "id": "w_14v_ibtl", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_IBT_L", "to": "ibt_l:BP", "via": [[610,247],[610,576]], "voltage": "14.8V", "name": "+14.8V -> IBT-2 Trái (B+)", "note": "Nguồn động lực 14.8V; phần mềm khóa cứng PWM <= 80% cho motor 12V." },
+  { "id": "w_14v_ibtr", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_IBT_R", "to": "ibt_r:BP", "via": [[622,263],[622,836]], "voltage": "14.8V", "name": "+14.8V -> IBT-2 Phải (B+)", "note": "Nguồn động lực 14.8V; phần mềm khóa cứng PWM <= 80%." },
+  { "id": "w_14v_drv0", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_DRV0", "to": "drv_0:VMOT", "via": [[634,279],[634,476],[1870,476],[1870,282]], "voltage": "14.8V", "name": "+14.8V -> DRV8825 #0 VMOT", "note": "Cấp VMOT 14.8V Đế xoay (DRV8825 chịu 45V)." },
+  { "id": "w_14v_drv1", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_DRV1", "to": "drv_1:VMOT", "via": [[642,293],[642,486],[1882,486],[1882,587]], "voltage": "14.8V", "name": "+14.8V -> DRV8825 #1 VMOT", "note": "Cấp VMOT 14.8V Khớp Vai (DRV8825 chịu 45V)." },
+  { "id": "w_14v_drv2", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_DRV2", "to": "drv_2:VMOT", "via": [[650,307],[650,496],[1894,496],[1894,892]], "voltage": "14.8V", "name": "+14.8V -> DRV8825 #2 VMOT", "note": "Cấp VMOT 14.8V Khớp Khuỷu (DRV8825 chịu 45V)." },
+
+  { "id": "w_xl_bus6", "layer": "power", "colorType": "v6", "from": "xl4016:OUT_P", "to": "bus_6v:IN", "via": [], "voltage": "6.00V", "name": "XL4016E1 -> Thanh cái 6.00V", "note": "Đo chỉnh ĐÚNG 6.00V ±0.05V không tải và khóa keo vít trước khi cắm MG996R." },
+  { "id": "w_6v_srv1", "layer": "power", "colorType": "v6", "from": "bus_6v:SRV1", "to": "srv_grip:VCC", "via": [[600,490],[600,1298],[1904,1298],[1904,1083]], "voltage": "6.00V", "name": "6.00V -> MG996R Ngàm kẹp", "note": "Chừa tụ 2200uF 25V + 104 sát servo chống sụt áp." },
+
+  { "id": "w_wh_bus5", "layer": "power", "colorType": "v5", "from": "wh468:OUT_P", "to": "bus_5v:IN", "via": [], "voltage": "5.00V", "name": "WH-468 -> Thanh cái 5.00V", "note": "Đo VOM 4.95-5.15V; chừa tụ 470-1000uF 16V + 104." },
+  { "id": "w_5v_rpi", "layer": "power", "colorType": "v5", "from": "bus_5v:RPI", "to": "rpi4:USBC_PWR", "via": [[660,647],[660,468],[1240,468]], "voltage": "5.00V", "name": "5.00V -> RPi 4B USB-C PWR IN", "note": "Dùng dây lõi to AWG18-20 dài <=30cm. Không cấp qua Header J8 Pin 2/4." },
+  { "id": "w_5v_fanled", "layer": "power", "colorType": "v5", "from": "bus_5v:FAN_LED", "to": "fan_led:VCC", "via": [[668,671],[668,378]], "voltage": "5.00V", "name": "5.00V -> 2x Quạt & 20 LED 5V", "note": "Đấu thẳng WH-468, TÁCH KHỎI RPi 4." },
+  { "id": "w_5v_esp", "layer": "power", "colorType": "v5", "from": "bus_5v:ESP", "to": "esp32:J1-21", "via": [[1180,695],[1180,1176]], "voltage": "5.00V", "name": "5.00V -> ESP32-S3 J1-21 (5V_IN)", "note": "Rút nguồn pin trước khi cắm USB nạp code ESP32." },
+  { "id": "w_5v_mpu", "layer": "power", "colorType": "v5", "from": "bus_5v:MPU", "to": "mpu6050:VCC", "via": [[595,719],[595,1270],[410,1270],[410,1441]], "voltage": "5.00V", "name": "5.00V -> GY-521 MPU6050 VCC", "note": "GY-521 có LDO nội tạo 3.3V và pull-up I2C về 3.3V." },
+
+  { "id": "w_esp_3v3_1", "layer": "power", "colorType": "v33", "from": "esp32:J1-1", "to": "bus_3v3:IN1", "via": [[1210,616],[1210,775],[602,775],[602,827]], "voltage": "3.3V", "name": "ESP32 J1-1 (3V3) -> Rail 3.3V", "note": "Nguồn logic 3.3V từ LDO trên board ESP32-S3." },
+  { "id": "w_esp_3v3_2", "layer": "power", "colorType": "v33", "from": "esp32:J1-2", "to": "bus_3v3:IN2", "via": [[1220,644],[1220,786],[614,786],[614,849]], "voltage": "3.3V", "name": "ESP32 J1-2 (3V3) -> Rail 3.3V", "note": "Chia dòng chân 3V3." },
+  { "id": "w_3v3_ibtl", "layer": "power", "colorType": "v33", "from": "bus_3v3:IBT_L", "to": "ibt_l:VCC", "via": [[390,770],[1165,770],[1165,674]], "voltage": "3.3V", "name": "3.3V -> IBT-2 Trái (VCC/R_EN/L_EN)", "note": "BẮT BUỘC cấp 3.3V cho IBT-2 (gộp R_EN & L_EN lên 3.3V)." },
+  { "id": "w_3v3_ibtr", "layer": "power", "colorType": "v33", "from": "bus_3v3:IBT_R", "to": "ibt_r:VCC", "via": [[445,782],[1154,782],[1154,934]], "voltage": "3.3V", "name": "3.3V -> IBT-2 Phải (VCC/R_EN/L_EN)", "note": "BẮT BUỘC cấp 3.3V cho IBT-2." },
+  { "id": "w_3v3_encl", "layer": "power", "colorType": "v33", "from": "bus_3v3:ENC_L", "to": "mot_l:ENC_VCC", "via": [[500,762],[656,762],[656,645]], "voltage": "3.3V", "name": "3.3V -> Encoder Trái VCC", "note": "Cấp thẳng 3.3V đọc xung PCNT." },
+  { "id": "w_3v3_encr", "layer": "power", "colorType": "v33", "from": "bus_3v3:ENC_R", "to": "mot_r:ENC_VCC", "via": [[555,754],[664,754],[664,905]], "voltage": "3.3V", "name": "3.3V -> Encoder Phải VCC", "note": "Cấp thẳng 3.3V đọc xung PCNT." },
+  { "id": "w_3v3_drv0", "layer": "power", "colorType": "v33", "from": "bus_3v3:DRV0", "to": "drv_0:VIO", "via": [[618,871],[618,1255],[1845,1255],[1845,228]], "voltage": "3.3V", "name": "3.3V -> Đế 1.07 #0 (VCC DIP)", "note": "Cấp VCC 3.3V cho công tắc DIP (KHÔNG cắt RST-SLP)." },
+  { "id": "w_3v3_drv1", "layer": "power", "colorType": "v33", "from": "bus_3v3:DRV1", "to": "drv_1:VIO", "via": [[628,885],[628,1245],[1855,1245],[1855,533]], "voltage": "3.3V", "name": "3.3V -> Đế 1.07 #1 (VCC DIP)", "note": "Cấp VCC 3.3V cho công tắc DIP (KHÔNG cắt RST-SLP)." },
+  { "id": "w_3v3_drv2", "layer": "power", "colorType": "v33", "from": "bus_3v3:DRV2", "to": "drv_2:VIO", "via": [[520,1235],[1862,1235],[1862,838]], "voltage": "3.3V", "name": "3.3V -> Đế 1.07 #2 (VCC DIP)", "note": "Cấp VCC 3.3V cho công tắc DIP (KHÔNG cắt RST-SLP)." },
+
+  // STAR GROUND WIRES
+  { "id": "w_gnd_bat", "layer": "power", "colorType": "gnd", "from": "bat_4s:NEG", "to": "star_gnd:BAT", "via": [[320,154],[320,210],[22,210],[22,970]], "voltage": "GND", "name": "Pin 4S (-) -> Star GND", "note": "Mass gốc 0V từ cực âm pack pin 4S." },
+  { "id": "w_gnd_xl", "layer": "power", "colorType": "gnd", "from": "xl4016:IN_N", "to": "star_gnd:XL", "via": [[32,546],[32,1000]], "voltage": "GND", "name": "XL4016E1 GND -> Star GND", "note": "Mass Buck 6.00V quy về Star GND." },
+  { "id": "w_gnd_wh", "layer": "power", "colorType": "gnd", "from": "wh468:IN_N", "to": "star_gnd:WH", "via": [[38,721],[38,1030]], "voltage": "GND", "name": "WH-468 GND -> Star GND", "note": "Mass ổn áp 5.00V quy về Star GND." },
+  { "id": "w_gnd_cap14", "layer": "power", "colorType": "gnd", "from": "slot_cap_14v:NEG", "to": "star_gnd:CAP14", "via": [[590,373],[590,918],[190,918]], "voltage": "GND", "name": "Cụm Tụ 2200uF + TVS -> Star GND", "note": "Mass hấp thụ xung back-EMF về Star GND." },
+  { "id": "w_gnd_rpi", "layer": "power", "colorType": "gnd", "from": "rpi4:USBC_GND", "to": "star_gnd:RPI", "via": [[1295,478],[672,478],[672,960]], "voltage": "GND", "name": "RPi 4B USB-C GND -> Star GND", "note": "Mass nguồn USB-C về Star GND." },
+  { "id": "w_gnd_fan", "layer": "power", "colorType": "gnd", "from": "fan_led:GND", "to": "star_gnd:FAN_LED", "via": [[680,414],[680,982]], "voltage": "GND", "name": "Quạt + 20 LED GND -> Star GND", "note": "Mass Quạt/LED quy về Star GND." },
+  { "id": "w_gnd_ibtl", "layer": "power", "colorType": "gnd", "from": "ibt_l:BM", "to": "star_gnd:IBT", "via": [[895,602],[895,1004]], "voltage": "GND", "name": "IBT-2 Trái GND -> Star GND", "note": "Mass B- công suất IBT-2 Trái." },
+  { "id": "w_gnd_ibtr", "layer": "power", "colorType": "gnd", "from": "ibt_r:BM", "to": "star_gnd:IBT", "via": [[905,862],[905,1004]], "voltage": "GND", "name": "IBT-2 Phải GND -> Star GND", "note": "Mass B- công suất IBT-2 Phải." },
+  { "id": "w_gnd_encl", "layer": "power", "colorType": "gnd", "from": "mot_l:ENC_GND", "to": "star_gnd:ENC", "via": [[644,673],[644,1026]], "voltage": "GND", "name": "Encoder Trái GND -> Star GND", "note": "Mass Encoder Trái." },
+  { "id": "w_gnd_encr", "layer": "power", "colorType": "gnd", "from": "mot_r:ENC_GND", "to": "star_gnd:ENC", "via": [[654,933],[654,1026]], "voltage": "GND", "name": "Encoder Phải GND -> Star GND", "note": "Mass Encoder Phải." },
+  { "id": "w_gnd_esp", "layer": "power", "colorType": "gnd", "from": "esp32:J1-22", "to": "star_gnd:ESP", "via": [[1192,1204],[1192,1048]], "voltage": "GND", "name": "ESP32 J1-22 GND -> Star GND", "note": "Mass tham chiếu MCU ESP32-S3." },
+  { "id": "w_gnd_drv0", "layer": "power", "colorType": "gnd", "from": "drv_0:GND_M", "to": "star_gnd:DRV", "via": [[2120,322],[1826,322],[1826,1180],[470,1180]], "voltage": "GND", "name": "DRV8825 #0 GND -> Star GND", "note": "Mass công suất DRV8825 #0." },
+  { "id": "w_gnd_drv1", "layer": "power", "colorType": "gnd", "from": "drv_1:GND_M", "to": "star_gnd:DRV", "via": [[2120,626],[1834,626],[1834,1180],[470,1180]], "voltage": "GND", "name": "DRV8825 #1 GND -> Star GND", "note": "Mass công suất DRV8825 #1." },
+  { "id": "w_gnd_drv2", "layer": "power", "colorType": "gnd", "from": "drv_2:GND_M", "to": "star_gnd:DRV", "via": [[2120,930],[1840,930],[1840,1180],[470,1180]], "voltage": "GND", "name": "DRV8825 #2 GND -> Star GND", "note": "Mass công suất DRV8825 #2." },
+  { "id": "w_gnd_srv1", "layer": "power", "colorType": "gnd", "from": "srv_grip:GND", "to": "star_gnd:SRV", "via": [[1918,1123],[1918,1200],[370,1200]], "voltage": "GND", "name": "MG996R GND -> Star GND", "note": "Mass Servo ngàm kẹp." },
+  { "id": "w_gnd_sw", "layer": "power", "colorType": "gnd", "from": "sw_ui:GND", "to": "star_gnd:SENS", "via": [[376,1547],[376,1140],[230,1140]], "voltage": "GND", "name": "LA16-11 Start GND -> Star GND", "note": "Mass nút Start LA16-11." },
+  { "id": "w_gnd_mpu", "layer": "power", "colorType": "gnd", "from": "mpu6050:GND", "to": "star_gnd:SENS", "via": [[418,1483],[418,1140],[230,1140]], "voltage": "GND", "name": "MPU6050 GND -> Star GND", "note": "Mass IMU GY-521." },
+  { "id": "w_gnd_kw0", "layer": "power", "colorType": "gnd", "from": "kw12_0:COM", "to": "star_gnd:SENS", "via": [[1132,1501],[1132,1140],[230,1140]], "voltage": "GND", "name": "KW12-3 #0 COM -> Star GND", "note": "Mass chung công tắc Đế xoay (đấu NC -> GND)." },
+  { "id": "w_gnd_kw1", "layer": "power", "colorType": "gnd", "from": "kw12_1:COM", "to": "star_gnd:SENS", "via": [[1575,1501],[1575,1140],[230,1140]], "voltage": "GND", "name": "KW12-3 #1 COM -> Star GND", "note": "Mass chung công tắc Khớp Vai (đấu NC -> GND)." },
+  { "id": "w_gnd_kw2", "layer": "power", "colorType": "gnd", "from": "kw12_2:COM", "to": "star_gnd:SENS", "via": [[2015,1501],[2015,1140],[230,1140]], "voltage": "GND", "name": "KW12-3 #2 COM -> Star GND", "note": "Mass chung công tắc Khớp Khuỷu (đấu NC -> GND)." },
+
+  // ===== LAYER 2: RPi 4 & UART1 =====
+  { "id": "w_cam_usb", "layer": "rpi", "colorType": "bus", "from": "cam_c930:USB", "to": "rpi4:USB2", "via": [[1010,115],[1010,145]], "voltage": "USB 2.0", "name": "Logitech C930e -> RPi 4 USB 2.0 (Đen)", "note": "Kẹp 2x hạt Ferrite 5mm chống nhiễu. Tránh cắm cổng USB 3.0 xanh.", "inlineComp": { "type": "ferrite2", "x": 1005, "y": 130, "label": "2x Ferrite 5mm" } },
+  { "id": "w_cam_csi", "layer": "rpi", "colorType": "bus", "from": "cam_ov5647:CSI", "to": "rpi4:CSI2", "via": [[990,255]], "voltage": "CSI-2", "name": "OV5647 -> RPi 4 CSI-2 CAMERA", "note": "Cáp FFC <= 15-20cm, mặt đồng quay về micro-HDMI1, KHÔNG cắm cổng DISPLAY." },
+  { "id": "w_uart1_gnd", "layer": "rpi", "colorType": "gnd", "from": "rpi4:J8-6", "to": "esp32:J3-22", "via": [[1475,485],[1712,485],[1712,1204]], "voltage": "GND", "name": "UART1 GND: RPi J8-6 <-> ESP32 GND", "note": "Bấm đầu cái 1x3P liền khối tại Pin 6-8-10 để không cắm lệch sang Pin 4 (5V)." },
+  { "id": "w_uart1_r2e", "layer": "rpi", "colorType": "bus", "from": "rpi4:J8-8", "to": "esp32:J1-11", "via": [[1555,498],[1255,498],[1255,896]], "voltage": "3.3V UART1", "name": "UART1: RPi J8-8 (TXD0) -> ESP32 GPIO18 (RX)", "note": "Cắm thẳng dây cái-cái (cùng nguồn WH-468 5V). Rút giắc khỏi RPi khi cắm USB nạp ESP32." },
+  { "id": "w_uart1_e2r", "layer": "rpi", "colorType": "bus", "from": "esp32:J1-10", "to": "rpi4:J8-10", "via": [[1240,868],[1240,515],[1645,515]], "voltage": "3.3V UART1", "name": "UART1: ESP32 GPIO17 (TX) -> RPi J8-10 (RXD0)", "note": "Cắm thẳng dây cái-cái qua giắc JST-XH 4P (không cần trở rời)." },
+
+  // ===== LAYER 3: DRIVE (IBT-2 & PCNT) =====
+  { "id": "w_pwm_lr", "layer": "drive", "colorType": "sig", "from": "esp32:J1-4", "to": "ibt_l:RPWM", "via": [[1280,700],[1280,596]], "voltage": "3.3V PWM", "name": "GPIO4 (L_RPWM) -> IBT-2 Trái RPWM", "note": "PWM 20kHz, khóa cứng duty <= 80% (cắm thẳng, test bánh đứng im khi chưa cắm ESP32)." },
+  { "id": "w_pwm_ll", "layer": "drive", "colorType": "sig", "from": "esp32:J1-5", "to": "ibt_l:LPWM", "via": [[1270,728],[1270,626]], "voltage": "3.3V PWM", "name": "GPIO5 (L_LPWM) -> IBT-2 Trái LPWM", "note": "PWM 20kHz, khóa cứng duty <= 80%." },
+  { "id": "w_pwm_rr", "layer": "drive", "colorType": "sig", "from": "esp32:J1-6", "to": "ibt_r:RPWM", "via": [[1280,756],[1280,856]], "voltage": "3.3V PWM", "name": "GPIO6 (R_RPWM) -> IBT-2 Phải RPWM", "note": "PWM 20kHz, khóa cứng duty <= 80%." },
+  { "id": "w_pwm_rl", "layer": "drive", "colorType": "sig", "from": "esp32:J1-7", "to": "ibt_r:LPWM", "via": [[1270,784],[1270,886]], "voltage": "3.3V PWM", "name": "GPIO7 (R_LPWM) -> IBT-2 Phải LPWM", "note": "PWM 20kHz, khóa cứng duty <= 80%." },
+
+  { "id": "w_mot_lp", "layer": "drive", "colorType": "v14", "from": "ibt_l:MP", "to": "mot_l:MP", "via": [[900,634],[900,583]], "voltage": "14.8V PWM", "name": "IBT-2 Trái M+ -> JGB37-520 Trái M+", "note": "Dây công suất motor bánh trái (độ rộng xung giới hạn <=80%)." },
+  { "id": "w_mot_lm", "layer": "drive", "colorType": "v14", "from": "ibt_l:MM", "to": "mot_l:MM", "via": [[910,660],[910,609]], "voltage": "14.8V PWM", "name": "IBT-2 Trái M- -> JGB37-520 Trái M-", "note": "Dây công suất motor bánh trái." },
+  { "id": "w_mot_rp", "layer": "drive", "colorType": "v14", "from": "ibt_r:MP", "to": "mot_r:MP", "via": [[900,894],[900,843]], "voltage": "14.8V PWM", "name": "IBT-2 Phải M+ -> JGB37-520 Phải M+", "note": "Dây công suất motor bánh phải (độ rộng xung giới hạn <=80%)." },
+  { "id": "w_mot_rm", "layer": "drive", "colorType": "v14", "from": "ibt_r:MM", "to": "mot_r:MM", "via": [[910,920],[910,869]], "voltage": "14.8V PWM", "name": "IBT-2 Phải M- -> JGB37-520 Phải M-", "note": "Dây công suất motor bánh phải." },
+
+  { "id": "w_enc_la", "layer": "drive", "colorType": "sig", "from": "mot_l:ENC_A", "to": "esp32:J1-16", "via": [[885,657],[885,764],[1292,764],[1292,1036]], "voltage": "3.3V PCNT", "name": "Encoder Trái A -> ESP32 GPIO10 (PCNT0)", "note": "Cấp Encoder mức 3.3V (cấm đưa 5V vào GPIO)." },
+  { "id": "w_enc_lb", "layer": "drive", "colorType": "sig", "from": "mot_l:ENC_B", "to": "esp32:J1-17", "via": [[895,685],[895,774],[1302,774],[1302,1064]], "voltage": "3.3V PCNT", "name": "Encoder Trái B -> ESP32 GPIO11 (PCNT0)", "note": "Cấp Encoder mức 3.3V." },
+  { "id": "w_enc_ra", "layer": "drive", "colorType": "sig", "from": "mot_r:ENC_A", "to": "esp32:J1-18", "via": [[885,917],[885,1030],[1292,1030],[1292,1092]], "voltage": "3.3V PCNT", "name": "Encoder Phải A -> ESP32 GPIO12 (PCNT1)", "note": "Cấp Encoder mức 3.3V." },
+  { "id": "w_enc_rb", "layer": "drive", "colorType": "sig", "from": "mot_r:ENC_B", "to": "esp32:J1-19", "via": [[895,945],[895,1042],[1302,1042],[1302,1120]], "voltage": "3.3V PCNT", "name": "Encoder Phải B -> ESP32 GPIO13 (PCNT1)", "note": "Cấp Encoder mức 3.3V." },
+
+  // ===== LAYER 4: ARM (3x DRV8825, 3x NEMA17, 1x MG996R) =====
+  { "id": "w_drv_en0", "layer": "arm", "colorType": "sig", "from": "esp32:J3-16", "to": "drv_0:EN", "via": [[1760,1036],[1760,114]], "voltage": "3.3V EN", "name": "GPIO48 (STEP_EN) -> DRV8825 #0 EN", "note": "Cắm thẳng (Active LOW), khởi tạo đầu setup() — hộp số/đai tự giữ trục lúc boot." },
+  { "id": "w_drv_en1", "layer": "arm", "colorType": "sig", "from": "esp32:J3-16", "to": "drv_1:EN", "via": [[1760,1036],[1760,419]], "voltage": "3.3V EN", "name": "GPIO48 (STEP_EN) -> DRV8825 #1 EN", "note": "Cắm thẳng dùng chung chân EN." },
+  { "id": "w_drv_en2", "layer": "arm", "colorType": "sig", "from": "esp32:J3-16", "to": "drv_2:EN", "via": [[1760,1036],[1760,724]], "voltage": "3.3V EN", "name": "GPIO48 (STEP_EN) -> DRV8825 #2 EN", "note": "Cắm thẳng dùng chung chân EN." },
+
+  { "id": "w_step0", "layer": "arm", "colorType": "sig", "from": "esp32:J3-6", "to": "drv_0:STEP", "via": [[1780,756],[1780,142]], "voltage": "3.3V STEP", "name": "GPIO42 (BASE_STEP) -> DRV8825 #0 STEP", "note": "Xung STEP trục Đế xoay (1/16 step)." },
+  { "id": "w_dir0", "layer": "arm", "colorType": "sig", "from": "esp32:J3-7", "to": "drv_0:DIR", "via": [[1792,784],[1792,170]], "voltage": "3.3V DIR", "name": "GPIO41 (BASE_DIR) -> DRV8825 #0 DIR", "note": "Tín hiệu chiều trục Đế xoay." },
+  { "id": "w_step1", "layer": "arm", "colorType": "sig", "from": "esp32:J3-8", "to": "drv_1:STEP", "via": [[1780,812],[1780,447]], "voltage": "3.3V STEP", "name": "GPIO40 (SHLD_STEP) -> DRV8825 #1 STEP", "note": "Xung STEP Khớp Vai (1/16 step)." },
+  { "id": "w_dir1", "layer": "arm", "colorType": "sig", "from": "esp32:J3-9", "to": "drv_1:DIR", "via": [[1792,840],[1792,475]], "voltage": "3.3V DIR", "name": "GPIO39 (SHLD_DIR) -> DRV8825 #1 DIR", "note": "Tín hiệu chiều Khớp Vai." },
+  { "id": "w_step2", "layer": "arm", "colorType": "sig", "from": "esp32:J3-17", "to": "drv_2:STEP", "via": [[1780,1064],[1780,752]], "voltage": "3.3V STEP", "name": "GPIO47 (ELBW_STEP) -> DRV8825 #2 STEP", "note": "Xung STEP Khớp Khuỷu (1/16 step)." },
+  { "id": "w_dir2", "layer": "arm", "colorType": "sig", "from": "esp32:J3-10", "to": "drv_2:DIR", "via": [[1792,868],[1792,780]], "voltage": "3.3V DIR", "name": "GPIO38 (ELBW_DIR) -> DRV8825 #2 DIR", "note": "Tín hiệu chiều Khớp Khuỷu." },
+
+  // NEMA 17 Phase wires
+  { "id": "w_n0_2b", "layer": "arm", "colorType": "v14", "from": "drv_0:2B", "to": "nema_0:BM", "via": [[2350,126],[2350,133]], "voltage": "14.8V", "name": "DRV8825 #0 (2B) -> NEMA 17 Đế xoay (B-)", "note": "Pha động cơ Đế xoay." },
+  { "id": "w_n0_2a", "layer": "arm", "colorType": "v14", "from": "drv_0:2A", "to": "nema_0:BP", "via": [[2360,160],[2360,167]], "voltage": "14.8V", "name": "DRV8825 #0 (2A) -> NEMA 17 Đế xoay (B+)", "note": "Pha động cơ Đế xoay." },
+  { "id": "w_n0_1a", "layer": "arm", "colorType": "sig", "from": "drv_0:1A", "to": "nema_0:AP", "via": [[2370,194],[2370,201]], "voltage": "14.8V", "name": "DRV8825 #0 (1A) -> NEMA 17 Đế xoay (A+)", "note": "Pha động cơ Đế xoay." },
+  { "id": "w_n0_1b", "layer": "arm", "colorType": "sig", "from": "drv_0:1B", "to": "nema_0:AM", "via": [[2380,228],[2380,235]], "voltage": "14.8V", "name": "DRV8825 #0 (1B) -> NEMA 17 Đế xoay (A-)", "note": "Pha động cơ Đế xoay." },
+
+  { "id": "w_n1_2b", "layer": "arm", "colorType": "v14", "from": "drv_1:2B", "to": "nema_1:BM", "via": [[2350,431],[2350,438]], "voltage": "14.8V", "name": "DRV8825 #1 (2B) -> NEMA 17 Vai (B-)", "note": "Pha động cơ Khớp Vai (1:14)." },
+  { "id": "w_n1_2a", "layer": "arm", "colorType": "v14", "from": "drv_1:2A", "to": "nema_1:BP", "via": [[2360,465],[2360,472]], "voltage": "14.8V", "name": "DRV8825 #1 (2A) -> NEMA 17 Vai (B+)", "note": "Pha động cơ Khớp Vai." },
+  { "id": "w_n1_1a", "layer": "arm", "colorType": "sig", "from": "drv_1:1A", "to": "nema_1:AP", "via": [[2370,499],[2370,506]], "voltage": "14.8V", "name": "DRV8825 #1 (1A) -> NEMA 17 Vai (A+)", "note": "Pha động cơ Khớp Vai." },
+  { "id": "w_n1_1b", "layer": "arm", "colorType": "sig", "from": "drv_1:1B", "to": "nema_1:AM", "via": [[2380,533],[2380,540]], "voltage": "14.8V", "name": "DRV8825 #1 (1B) -> NEMA 17 Vai (A-)", "note": "Pha động cơ Khớp Vai." },
+
+  { "id": "w_n2_2b", "layer": "arm", "colorType": "v14", "from": "drv_2:2B", "to": "nema_2:BM", "via": [[2350,736],[2350,743]], "voltage": "14.8V", "name": "DRV8825 #2 (2B) -> NEMA 17 Khuỷu (B-)", "note": "Pha động cơ Khớp Khuỷu (1:14)." },
+  { "id": "w_n2_2a", "layer": "arm", "colorType": "v14", "from": "drv_2:2A", "to": "nema_2:BP", "via": [[2360,770],[2360,777]], "voltage": "14.8V", "name": "DRV8825 #2 (2A) -> NEMA 17 Khuỷu (B+)", "note": "Pha động cơ Khớp Khuỷu." },
+  { "id": "w_n2_1a", "layer": "arm", "colorType": "sig", "from": "drv_2:1A", "to": "nema_2:AP", "via": [[2370,804],[2370,811]], "voltage": "14.8V", "name": "DRV8825 #2 (1A) -> NEMA 17 Khuỷu (A+)", "note": "Pha động cơ Khớp Khuỷu." },
+  { "id": "w_n2_1b", "layer": "arm", "colorType": "sig", "from": "drv_2:1B", "to": "nema_2:AM", "via": [[2380,838],[2380,845]], "voltage": "14.8V", "name": "DRV8825 #2 (1B) -> NEMA 17 Khuỷu (A-)", "note": "Pha động cơ Khớp Khuỷu." },
+
+  // Servo PWM
+  { "id": "w_srv_grip", "layer": "arm", "colorType": "sig", "from": "esp32:J1-20", "to": "srv_grip:PWM", "via": [[1250,1148],[1250,1222],[1878,1222],[1878,1043]], "voltage": "3.3V PWM", "name": "GPIO14 (SERVO_GRIP) -> MG996R PWM", "note": "PWM 50Hz điều khiển Ngàm kẹp chữ C. Sau khi kẹp bắt buộc nhấc Z +2.5cm trước khi xoay đế!" },
+
+  // ===== LAYER 5: I2C WIRE, 3x KW12-3 & UI =====
+  { "id": "w_sw_start", "layer": "i2c_ui", "colorType": "sig", "from": "sw_ui:START_NO", "to": "esp32:J3-14", "via": [[390,1447],[390,1248],[1724,1248],[1724,980]], "voltage": "3.3V IN", "name": "LA16-11 Start (NO) -> ESP32 GPIO0", "note": "INPUT_PULLUP. Không bấm giữ nút khi mới bật nguồn để tránh vào Bootloader!" },
+
+  // I2C0 Wire (100kHz)
+  { "id": "w_i2c0_sda_mpu", "layer": "i2c_ui", "colorType": "bus", "from": "esp32:J1-12", "to": "mpu6050:SDA", "via": [[1324,924],[1324,1290],[820,1290],[820,1469]], "voltage": "3.3V I2C0", "name": "Wire SDA (GPIO8) -> MPU6050 SDA (0x68)", "note": "Bus Wire 100kHz, dây xoắn ~30–35cm (mũi trước tầng 2 -> ESP32, xa dây động lực)." },
+  { "id": "w_i2c0_scl_mpu", "layer": "i2c_ui", "colorType": "bus", "from": "esp32:J1-15", "to": "mpu6050:SCL", "via": [[1336,1008],[1336,1302],[834,1302],[834,1517]], "voltage": "3.3V I2C0", "name": "Wire SCL (GPIO9) -> MPU6050 SCL (0x68)", "note": "Bus Wire 100kHz, dây xoắn ~30–35cm (xa dây động lực)." },
+
+  // 3x KW12-3 Limit Switches (NC -> GND, INPUT_PULLUP)
+  { "id": "w_lim_base", "layer": "i2c_ui", "colorType": "sig", "from": "kw12_0:NC", "to": "esp32:J3-4", "via": [[1145,1449],[1145,1350],[1714,1350],[1714,700]], "voltage": "3.3V IN", "name": "KW12-3 #0 Đế xoay (NC) -> GPIO1", "note": "Đấu NC -> GND với INPUT_PULLUP. Bình thường LOW; chạm công tắc hoặc đứt dây = HIGH." },
+  { "id": "w_lim_shld", "layer": "i2c_ui", "colorType": "sig", "from": "kw12_1:NC", "to": "esp32:J3-5", "via": [[1588,1449],[1588,1362],[1724,1362],[1724,728]], "voltage": "3.3V IN", "name": "KW12-3 #1 Khớp Vai (NC) -> GPIO2", "note": "Đấu NC -> GND với INPUT_PULLUP." },
+  { "id": "w_lim_elbw", "layer": "i2c_ui", "colorType": "sig", "from": "kw12_2:NC", "to": "esp32:J3-20", "via": [[2028,1449],[2028,1374],[1700,1374],[1700,1148]], "voltage": "3.3V IN", "name": "KW12-3 #2 Khớp Khuỷu (NC) -> GPIO19", "note": "Đấu NC -> GND với INPUT_PULLUP (đã tắt USB OTG)." }
+];
+/*__WIRES_END__*/
+
+const COLOR_MAP = {
+  v14: { stroke: "#dc2626", width: 4.0, badge: "bv-v14", label: "14.8V Động lực" },
+  v6:  { stroke: "#ea580c", width: 3.5, badge: "bv-v6",  label: "6.00V Servo" },
+  v5:  { stroke: "#ca8a04", width: 3.0, badge: "bv-v5",  label: "5.00V Logic" },
+  v33: { stroke: "#2563eb", width: 2.5, badge: "bv-v33", label: "3.3V Logic" },
+  gnd: { stroke: "#1e293b", width: 2.6, badge: "bv-gnd", label: "GND (0V)" },
+  bus: { stroke: "#7c3aed", width: 2.5, badge: "bv-bus", label: "Bus UART / I2C / CSI" },
+  sig: { stroke: "#16a34a", width: 2.5, badge: "bv-sig", label: "PWM / STEP-DIR / GPIO" }
+};
+
+const LAYER_LABELS = {
+  power: "1. Nguồn & Star GND",
+  rpi: "2. RPi 4 & UART1",
+  drive: "3. Di chuyển IBT-2 & PCNT",
+  arm: "4. Cánh tay DRV8825 & Servo",
+  i2c_ui: "5. I2C Wire, 3x KW12-3 & UI"
+};
+
+const SVG_NS = "http://www.w3.org/2000/svg";
+function el(tag, attrs = {}, parent = null) {
+  const node = document.createElementNS(SVG_NS, tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    node.setAttribute(k, v);
+  }
+  if (parent) parent.appendChild(node);
+  return node;
+}
+
+const PIN_POS = {};
+const MOD_BY_ID = {};
+const WIRE_BY_ID = {};
+const WIRES_BY_MOD = {};
+const WIRES_BY_PIN = {};
+
+let activeLayers = new Set(["power", "rpi", "drive", "arm", "i2c_ui"]);
+let showGnd = true;
+let wireMode = "ortho"; // 'ortho' | 'curve'
+let pinnedTarget = null; // { type: 'wire'|'module'|'pin', id: string }
+
+function indexData() {
+  MODULES.forEach(m => {
+    MOD_BY_ID[m.id] = m;
+    WIRES_BY_MOD[m.id] = [];
+  });
+  WIRES.forEach(w => {
+    WIRE_BY_ID[w.id] = w;
+    const [m1] = w.from.split(":");
+    const [m2] = w.to.split(":");
+    if (WIRES_BY_MOD[m1]) WIRES_BY_MOD[m1].push(w);
+    if (m2 !== m1 && WIRES_BY_MOD[m2]) WIRES_BY_MOD[m2].push(w);
+    (WIRES_BY_PIN[w.from] = WIRES_BY_PIN[w.from] || []).push(w);
+    (WIRES_BY_PIN[w.to] = WIRES_BY_PIN[w.to] || []).push(w);
+  });
+}
+
+function renderZones() {
+  const g = document.getElementById("layer-zones");
+  ZONES.forEach(z => {
+    el("rect", {
+      x: z.x, y: z.y, width: z.w, height: z.h, rx: 14,
+      fill: z.fill, "fill-opacity": 0.72, stroke: z.stroke, "stroke-width": 2
+    }, g);
+    const t = el("text", {
+      x: z.x + 16, y: z.y + 24, "font-size": 14, "font-weight": 800, fill: z.titleColor
+    }, g);
+    t.textContent = z.title;
+  });
+}
+
+function pinPadColor(volt) {
+  if (!volt) return "#94a3b8";
+  if (volt.includes("14.8")) return "#ef4444";
+  if (volt.includes("6.00")) return "#f97316";
+  if (volt.includes("5.00") || volt.includes("5V")) return "#eab308";
+  if (volt.includes("GND")) return "#334155";
+  if (volt.includes("CẤM") || volt.includes("STRAP")) return "#dc2626";
+  if (volt.includes("NC")) return "#64748b";
+  if (volt.includes("I2C") || volt.includes("UART") || volt.includes("USB") || volt.includes("CSI")) return "#8b5cf6";
+  if (volt === "3.3V") return "#3b82f6";
+  return "#22c55e";
+}
+
+function drawModuleArtwork(m, g) {
+  const { x, y, w, h, kind } = m;
+  // Default PCB base styling
+  let fill = "#ffffff", stroke = "#475569", headerBg = "#1e293b", headerText = "#f8fafc", strokeDash = null;
+  if (kind === "power") { fill = "#fef2f2"; stroke = "#dc2626"; headerBg = "#991b1b"; }
+  else if (kind === "rail_14") { fill = "#fee2e2"; stroke = "#b91c1c"; headerBg = "#7f1d1d"; }
+  else if (kind === "cap_slot") { fill = "#fffbeb"; stroke = "#d97706"; headerBg = "#b45309"; strokeDash = "8,5"; }
+  else if (kind === "buck_6v" || kind === "rail_6") { fill = "#fff7ed"; stroke = "#ea580c"; headerBg = "#9a3412"; strokeDash = kind === "rail_6" ? "6,4" : null; }
+  else if (kind === "buck_5v" || kind === "rail_5") { fill = "#fefce8"; stroke = "#ca8a04"; headerBg = "#854d0e"; strokeDash = kind === "rail_5" ? "6,4" : null; }
+  else if (kind === "rail_33") { fill = "#eff6ff"; stroke = "#2563eb"; headerBg = "#1e40af"; }
+  else if (kind === "rail_gnd") { fill = "#1e293b"; stroke = "#0f172a"; headerBg = "#020617"; }
+  else if (kind === "rpi") { fill = "#15803d"; stroke = "#14532d"; headerBg = "#052e16"; }
+  else if (kind === "camera") { fill = "#1e293b"; stroke = "#7c3aed"; headerBg = "#4c1d95"; }
+  else if (kind === "accessory_5v") { fill = "#fef9c3"; stroke = "#ca8a04"; headerBg = "#713f12"; }
+  else if (kind === "ibt2") { fill = "#1e293b"; stroke = "#16a34a"; headerBg = "#14532d"; }
+  else if (kind === "motor_dc") { fill = "#e2e8f0"; stroke = "#475569"; headerBg = "#334155"; }
+  else if (kind === "esp32") { fill = "#111827"; stroke = "#2563eb"; headerBg = "#1e3a8a"; }
+  else if (kind === "drv") { fill = "#312e81"; stroke = "#ea580c"; headerBg = "#7c2d12"; }
+  else if (kind === "nema") { fill = "#334155"; stroke = "#64748b"; headerBg = "#0f172a"; }
+  else if (kind === "servo") { fill = "#1f2937"; stroke = "#ea580c"; headerBg = "#9a3412"; }
+  else if (kind === "sensor_33") { fill = "#dbeafe"; stroke = "#2563eb"; headerBg = "#1d4ed8"; }
+  else if (kind === "sensor_5v") { fill = "#1d4ed8"; stroke = "#1e3a8a"; headerBg = "#1e293b"; }
+  else if (kind === "ui_sw") { fill = "#dcfce7"; stroke = "#16a34a"; headerBg = "#166534"; }
+
+  const frameAttrs = {
+    x, y, width: w, height: h, rx: 9,
+    fill, stroke, "stroke-width": 2.4, class: "pcb-frame", filter: "url(#pcb-shadow)"
+  };
+  if (strokeDash) frameAttrs["stroke-dasharray"] = strokeDash;
+  el("rect", frameAttrs, g);
+
+  // Header bar
+  el("rect", { x, y, width: w, height: 28, rx: 9, fill: headerBg }, g);
+  el("rect", { x, y: y + 18, width: w, height: 10, fill: headerBg }, g);
+  const title = el("text", { x: x + 10, y: y + 19, "font-size": 11.5, "font-weight": 700, fill: headerText }, g);
+  title.textContent = `[${m.bom}] ${m.name}`;
+
+  // Custom realistic PCB details
+  if (m.id === "bat_4s") {
+    for (let i = 0; i < 4; i++) {
+      el("rect", { x: x + 16 + i * 38, y: y + 40, width: 32, height: 68, rx: 6, fill: "#2563eb", stroke: "#1e40af" }, g);
+      const ct = el("text", { x: x + 32 + i * 38, y: y + 78, "text-anchor": "middle", "font-size": 9, fill: "#fff", "font-weight": 700 }, g);
+      ct.textContent = "21700";
+    }
+    const bx = el("text", { x: x + 18, y: y + 119, "font-size": 9.5, fill: "#991b1b", "font-weight": 700 }, g);
+    bx.textContent = "BMS 40A + Sạc 16.8V (Đo VOM)";
+  } else if (m.id === "estop") {
+    el("circle", { cx: x + 110, cy: y + 76, r: 34, fill: "#dc2626", stroke: "#7f1d1d", "stroke-width": 3 }, g);
+    el("circle", { cx: x + 110, cy: y + 76, r: 22, fill: "#ef4444", stroke: "#fca5a5", "stroke-width": 1.5 }, g);
+    const et = el("text", { x: x + 110, y: y + 80, "text-anchor": "middle", "font-size": 10, fill: "#fff", "font-weight": 800 }, g);
+    et.textContent = "E-STOP";
+  } else if (kind === "cap_slot") {
+    el("text", { x: x + w / 2, y: y + 50, "text-anchor": "middle", "font-size": 11.5, "font-weight": 700, fill: "#92400e" }, g).textContent =
+      "[CHỪA GẮN BÙ] 2x Tụ 2200uF 35V Low-ESR + TVS 1.5KE22CA + Trở xả 1kR 2W";
+    el("text", { x: x + w / 2, y: y + 66, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#dc2626" }, g).textContent =
+      "CẢNH BÁO: Chỉ test bấm E-Stop rơi tay sau khi gắn đủ cụm tụ & TVS này!";
+  } else if (kind === "rail_6" || kind === "rail_5") {
+    el("rect", { x: x + 16, y: y + 36, width: 145, height: 84, rx: 6, fill: "#ffffff", "fill-opacity": 0.65, stroke: "#b45309", "stroke-dasharray": "5,3" }, g);
+    el("text", { x: x + 88, y: y + 60, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#7c2d12" }, g).textContent =
+      kind === "rail_6" ? "Chừa tụ bù 6V:" : "Chừa tụ bù 5V:";
+    el("text", { x: x + 88, y: y + 78, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#b91c1c" }, g).textContent =
+      kind === "rail_6" ? "1x 2200uF 25V" : "470-1000uF 16V";
+    el("text", { x: x + 88, y: y + 94, "text-anchor": "middle", "font-size": 9.5, fill: "#78350f" }, g).textContent =
+      kind === "rail_6" ? "+ 104 sát Servo" : "+ 104 sát Pi/ESP";
+  } else if (kind === "buck_6v") {
+    el("rect", { x: x + 40, y: y + 40, width: 65, height: 34, rx: 3, fill: "#94a3b8", stroke: "#475569" }, g);
+    el("rect", { x: x + 130, y: y + 44, width: 22, height: 24, rx: 2, fill: "#2563eb", stroke: "#1e3a8a" }, g);
+    el("circle", { cx: x + 141, cy: y + 52, r: 5, fill: "#eab308" }, g);
+    el("text", { x: x + 125, y: y + 100, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#9a3412" }, g).textContent =
+      "Chỉnh ĐÚNG 6.00V + Khóa keo";
+  } else if (kind === "buck_5v") {
+    el("rect", { x: x + 55, y: y + 42, width: 120, height: 55, rx: 6, fill: "#1e293b", stroke: "#ca8a04" }, g);
+    el("text", { x: x + 115, y: y + 74, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "#fde047" }, g).textContent =
+      "5.00V 5A CỐ ĐỊNH";
+  } else if (kind === "rail_gnd") {
+    el("text", { x: x + w / 2, y: y + 66, "text-anchor": "middle", "font-size": 12.5, "font-weight": 800, fill: "#f8fafc" }, g).textContent =
+      "ĐIỂM MASS CHUNG 0V (QUY TỤ 1 ĐIỂM GẦN CỰC ÂM PIN 4S)";
+    el("text", { x: x + w / 2, y: y + 88, "text-anchor": "middle", "font-size": 10, fill: "#94a3b8" }, g).textContent =
+      "Tránh Ground Bounce giữa dòng động lực (IBT-2 / DRV8825) và tín hiệu MCU / I2C";
+  } else if (kind === "rpi") {
+    // Broadcom SoC, RAM, USB ports, Ethernet, J8 40-pin header
+    el("rect", { x: x + 195, y: y + 115, width: 95, height: 95, rx: 5, fill: "#cbd5e1", stroke: "#64748b", "stroke-width": 2 }, g);
+    el("text", { x: x + 242, y: y + 165, "text-anchor": "middle", "font-size": 11, "font-weight": 800, fill: "#1e293b" }, g).textContent = "BCM2711";
+    // USB 2.0 black ports & USB 3.0 blue ports
+    el("rect", { x: x + 6, y: y + 58, width: 58, height: 54, rx: 3, fill: "#0f172a", stroke: "#94a3b8" }, g);
+    el("text", { x: x + 35, y: y + 88, "text-anchor": "middle", "font-size": 9, fill: "#fff" }, g).textContent = "USB2";
+    el("rect", { x: x + 6, y: y + 120, width: 58, height: 54, rx: 3, fill: "#1d4ed8", stroke: "#93c5fd" }, g);
+    el("text", { x: x + 35, y: y + 150, "text-anchor": "middle", "font-size": 9, fill: "#fff" }, g).textContent = "USB3";
+    el("rect", { x: x + 6, y: y + 185, width: 42, height: 64, rx: 3, fill: "#f8fafc", stroke: "#334155" }, g);
+    el("text", { x: x + 27, y: y + 220, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#0f172a" }, g).textContent = "CSI-2";
+    // Ethernet
+    el("rect", { x: x + 6, y: y + 262, width: 70, height: 54, rx: 3, fill: "#94a3b8", stroke: "#475569" }, g);
+    el("text", { x: x + 41, y: y + 293, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, fill: "#0f172a" }, g).textContent = "GbE LAN";
+    // J8 40-pin block
+    el("rect", { x: x + 320, y: y + 292, width: 280, height: 56, rx: 5, fill: "#0f172a", stroke: "#eab308", "stroke-width": 1.5 }, g);
+    el("text", { x: x + 460, y: y + 310, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#fde047" }, g).textContent =
+      "Header J8 (40P) | Pin 2/4 (5V): BỌC CÁCH ĐIỆN NC";
+    el("text", { x: x + 460, y: y + 327, "text-anchor": "middle", "font-size": 9.5, fill: "#cbd5e1" }, g).textContent =
+      "Đầu 1x3P liền khối: Pin 6 (GND) | Pin 8 (TX) | Pin 10 (RX)";
+    // MicroSD
+    el("rect", { x: x + 360, y: y + 52, width: 170, height: 42, rx: 4, fill: "#064e3b", stroke: "#34d399" }, g);
+    el("text", { x: x + 445, y: y + 77, "text-anchor": "middle", "font-size": 10, "font-weight": 700, fill: "#a7f3d0" }, g).textContent =
+      "A5 MicroSD 32GB + /dev/ttyAMA0";
+  } else if (kind === "esp32") {
+    // Metal shield
+    el("rect", { x: x + 92, y: y + 54, width: 146, height: 150, rx: 6, fill: "#cbd5e1", stroke: "#64748b", "stroke-width": 2 }, g);
+    el("text", { x: x + 165, y: y + 108, "text-anchor": "middle", "font-size": 12.5, "font-weight": 800, fill: "#0f172a" }, g).textContent = "ESP32-S3";
+    el("text", { x: x + 165, y: y + 128, "text-anchor": "middle", "font-size": 11, "font-weight": 700, fill: "#334155" }, g).textContent = "WROOM-1 N8R2";
+    el("text", { x: x + 165, y: y + 148, "text-anchor": "middle", "font-size": 9.5, fill: "#475569" }, g).textContent = "8MB Flash | 2MB PSRAM";
+    // Center info box
+    el("rect", { x: x + 95, y: y + 230, width: 140, height: 390, rx: 6, fill: "#1e293b", stroke: "#334155" }, g);
+    const lines = [
+      ["J1 (Trái)  |  J3 (Phải)", "#38bdf8", 700],
+      ["24/36 GPIO sạch", "#4ade80", 700],
+      ["0 cắt mạch · 0 trở!", "#4ade80", 700],
+      ["----------------", "#475569", 400],
+      ["DỰ PHÒNG (NC):", "#93c5fd", 700],
+      ["GPIO3,15,16,20,21", "#cbd5e1", 400],
+      ["CẤM TUYỆT ĐỐI:", "#f87171", 700],
+      ["GPIO35 / 36 / 37", "#fca5a5", 700],
+      ["(Octal PSRAM)", "#fca5a5", 400],
+      ["----------------", "#475569", 400],
+      ["BỎ TRỐNG (NC):", "#fde047", 700],
+      ["GPIO43 / 44 (UART0)", "#cbd5e1", 400],
+      ["GPIO45 / 46 (Strap)", "#cbd5e1", 400],
+      ["TẮT USB OTG:", "#f87171", 700],
+      ["GPIO19 (KW12-3 Khuỷu)", "#fca5a5", 700]
+    ];
+    lines.forEach((ln, idx) => {
+      const t = el("text", { x: x + 165, y: y + 258 + idx * 23, "text-anchor": "middle", "font-size": 10.2, "font-weight": ln[2], fill: ln[1] }, g);
+      t.textContent = ln[0];
+    });
+    // Dual USB-C bottom ports
+    el("rect", { x: x + 98, y: y + 675, width: 62, height: 55, rx: 4, fill: "#16a34a", stroke: "#86efac", "stroke-width": 1.8 }, g);
+    el("text", { x: x + 129, y: y + 700, "text-anchor": "middle", "font-size": 10, "font-weight": 800, fill: "#fff" }, g).textContent = "UART";
+    el("text", { x: x + 129, y: y + 715, "text-anchor": "middle", "font-size": 9, fill: "#dcfce7" }, g).textContent = "(NẠP OK)";
+
+    el("rect", { x: x + 172, y: y + 675, width: 62, height: 55, rx: 4, fill: "#dc2626", stroke: "#fef08a", "stroke-dasharray": "4,2", "stroke-width": 1.8 }, g);
+    el("text", { x: x + 203, y: y + 700, "text-anchor": "middle", "font-size": 10, "font-weight": 800, fill: "#fff" }, g).textContent = "USB";
+    el("text", { x: x + 203, y: y + 715, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: "#fef08a" }, g).textContent = "(DÁN BỊT!)";
+  } else if (kind === "drv") {
+    // Heatsink + Vref pot at EN side
+    el("rect", { x: x + 138, y: y + 46, width: 90, height: 76, rx: 4, fill: "#7c3aed", stroke: "#c4b5fd", "stroke-width": 1.5 }, g);
+    for (let i = 0; i < 6; i++) {
+      el("line", { x1: x + 148 + i * 14, y1: y + 48, x2: x + 148 + i * 14, y2: y + 120, stroke: "#ede9fe", "stroke-width": 1.5 }, g);
+    }
+    el("text", { x: x + 183, y: y + 84, "text-anchor": "middle", "font-size": 9.5, "font-weight": 800, fill: "#fff" }, g).textContent = `DRV8825 #${m.addr}`;
+    el("text", { x: x + 183, y: y + 100, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#fde047" }, g).textContent = `Vref: ${m.vref}`;
+    // Potentiometer indicator at EN (top-left) side
+    el("circle", { cx: x + 114, cy: y + 60, r: 9, fill: "#cbd5e1", stroke: "#eab308", "stroke-width": 2 }, g);
+    el("text", { x: x + 114, y: y + 80, "text-anchor": "middle", "font-size": 7.5, "font-weight": 700, fill: "#fde047" }, g).textContent = "Vref(EN)";
+    // DIP switches MS1, MS2, MS3
+    el("rect", { x: x + 130, y: y + 136, width: 108, height: 46, rx: 4, fill: "#dc2626", stroke: "#fca5a5" }, g);
+    m.dip.forEach((st, idx) => {
+      const bx = x + 140 + idx * 32;
+      el("rect", { x: bx, y: y + 144, width: 22, height: 18, rx: 2, fill: st === "ON" ? "#fef08a" : "#1e293b" }, g);
+      el("text", { x: bx + 11, y: y + 156, "text-anchor": "middle", "font-size": 8, "font-weight": 800, fill: st === "ON" ? "#713f12" : "#cbd5e1" }, g).textContent = st;
+      el("text", { x: bx + 11, y: y + 175, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#fff" }, g).textContent = `MS${idx + 1}`;
+    });
+    // Plug-and-play badge
+    el("rect", { x: x + 108, y: y + 192, width: 158, height: 26, rx: 4, fill: "#14532d", stroke: "#4ade80", "stroke-width": 1.4 }, g);
+    el("text", { x: x + 187, y: y + 209, "text-anchor": "middle", "font-size": 9.2, "font-weight": 800, fill: "#bbf7d0" }, g).textContent = "✓ CẮM ZIN (0 CẮT MẠCH)";
+  } else if (kind === "ibt2") {
+    el("rect", { x: x + 76, y: y + 48, width: 58, height: 84, rx: 4, fill: "#475569", stroke: "#94a3b8" }, g);
+    el("text", { x: x + 105, y: y + 86, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, fill: "#f8fafc" }, g).textContent = "BTS7960";
+    el("text", { x: x + 105, y: y + 102, "text-anchor": "middle", "font-size": 9, "font-weight": 700, fill: "#fca5a5" }, g).textContent = "PWM<=80%";
+    el("text", { x: x + 105, y: y + 184, "text-anchor": "middle", "font-size": 9.5, "font-weight": 700, fill: "#93c5fd" }, g).textContent = "R_EN + L_EN -> 3.3V";
+  } else if (kind === "nema") {
+    el("circle", { cx: x + 165, cy: y + 102, r: 50, fill: "#1e293b", stroke: "#94a3b8", "stroke-width": 3 }, g);
+    el("circle", { cx: x + 165, cy: y + 102, r: 14, fill: "#cbd5e1", stroke: "#475569", "stroke-width": 2 }, g);
+  } else if (m.id.startsWith("kw12_")) {
+    el("rect", { x: x + 150, y: y + 54, width: 120, height: 52, rx: 5, fill: "#1e293b", stroke: "#16a34a", "stroke-width": 2 }, g);
+    el("line", { x1: x + 160, y1: y + 52, x2: x + 250, y2: y + 40, stroke: "#94a3b8", "stroke-width": 3 }, g);
+    el("circle", { cx: x + 252, cy: y + 40, r: 6, fill: "#ef4444" }, g);
+    el("text", { x: x + 210, y: y + 84, "text-anchor": "middle", "font-size": 10, "font-weight": 800, fill: "#bbf7d0" }, g).textContent = "KW12-3 (NC->GND)";
+  }
+}
+
+function renderModules() {
+  const layer = document.getElementById("layer-modules");
+  MODULES.forEach(m => {
+    const g = el("g", { class: "module-group", "data-mod-id": m.id }, layer);
+    drawModuleArtwork(m, g);
+
+    // Draw pins
+    m.pins.forEach(p => {
+      const px = m.x + p.dx;
+      const py = m.y + p.dy;
+      const key = `${m.id}:${p.id}`;
+      PIN_POS[key] = { x: px, y: py, side: p.side, mod: m, pin: p };
+
+      const pg = el("g", { class: "pin-group", "data-pin": key }, g);
+      const isBan = p.volt === "CẤM";
+      const padColor = pinPadColor(p.volt);
+
+      // Pin pad circle
+      el("circle", {
+        cx: px, cy: py, r: 5.5,
+        fill: isBan ? "url(#hatch-ban)" : padColor,
+        stroke: "#ffffff", "stroke-width": 1.6, class: "pin-pad"
+      }, pg);
+      // Invisible larger hit area
+      el("circle", { cx: px, cy: py, r: 10, fill: "transparent", class: "pin-hit" }, pg);
+
+      // Pin label inside PCB
+      let lx = px, ly = py + 3.5, anchor = "middle";
+      if (p.side === "left") { lx = px + 10; anchor = "start"; }
+      else if (p.side === "right") { lx = px - 10; anchor = "end"; }
+      else if (p.side === "top") { ly = py + 15; }
+      else if (p.side === "bottom") { ly = py - 9; }
+
+      const darkBg = ["esp32", "rpi", "drv", "ibt2", "servo", "rail_gnd", "camera", "sensor_5v", "nema"].includes(m.kind);
+      const lblColor = isBan ? "#fca5a5" : (darkBg ? "#e2e8f0" : "#0f172a");
+      const lbl = el("text", {
+        x: lx, y: ly, "text-anchor": anchor,
+        "font-size": m.id === "esp32" ? 9.6 : 9.8,
+        "font-weight": 700,
+        "font-family": "Consolas, monospace",
+        fill: lblColor
+      }, pg);
+      lbl.textContent = p.label;
+
+      pg.addEventListener("mouseenter", e => {
+        showTooltip(e, `${m.id}:${p.id} (${p.label})`, p.volt || "", p.note || m.note);
+        if (!pinnedTarget) applyHighlight({ type: "pin", id: key });
+      });
+      pg.addEventListener("mousemove", moveTooltip);
+      pg.addEventListener("mouseleave", () => {
+        hideTooltip();
+        if (!pinnedTarget) clearHighlight();
+      });
+      pg.addEventListener("click", e => {
+        e.stopPropagation();
+        togglePinSelection({ type: "pin", id: key });
+      });
+    });
+
+    g.addEventListener("mouseenter", e => {
+      if (e.target.closest(".pin-group")) return;
+      showTooltip(e, `[${m.bom}] ${m.name}`, `${(WIRES_BY_MOD[m.id] || []).length} kết nối dây`, m.note);
+      if (!pinnedTarget) applyHighlight({ type: "module", id: m.id });
+    });
+    g.addEventListener("mousemove", moveTooltip);
+    g.addEventListener("mouseleave", () => {
+      hideTooltip();
+      if (!pinnedTarget) clearHighlight();
+    });
+    g.addEventListener("click", e => {
+      if (e.target.closest(".pin-group")) return;
+      e.stopPropagation();
+      togglePinSelection({ type: "module", id: m.id });
+    });
+  });
+}
+
+function stubPoint(pos, dist = 18) {
+  if (pos.side === "left") return [pos.x - dist, pos.y];
+  if (pos.side === "right") return [pos.x + dist, pos.y];
+  if (pos.side === "top") return [pos.x, pos.y - dist];
+  if (pos.side === "bottom") return [pos.x, pos.y + dist];
+  return [pos.x, pos.y];
+}
+
+function roundedPolyPath(pts, radius = 9) {
+  if (pts.length < 2) return "";
+  if (pts.length === 2) return `M ${pts[0][0]} ${pts[0][1]} L ${pts[1][0]} ${pts[1][1]}`;
+  let d = `M ${pts[0][0]} ${pts[0][1]}`;
+  for (let i = 1; i < pts.length - 1; i++) {
+    const pPrev = pts[i - 1], pCurr = pts[i], pNext = pts[i + 1];
+    const v1x = pCurr[0] - pPrev[0], v1y = pCurr[1] - pPrev[1];
+    const v2x = pNext[0] - pCurr[0], v2y = pNext[1] - pCurr[1];
+    const len1 = Math.hypot(v1x, v1y), len2 = Math.hypot(v2x, v2y);
+    if (len1 < 1 || len2 < 1) {
+      d += ` L ${pCurr[0]} ${pCurr[1]}`;
+      continue;
+    }
+    const r = Math.min(radius, len1 * 0.45, len2 * 0.45);
+    const sx = pCurr[0] - (v1x / len1) * r;
+    const sy = pCurr[1] - (v1y / len1) * r;
+    const ex = pCurr[0] + (v2x / len2) * r;
+    const ey = pCurr[1] + (v2y / len2) * r;
+    d += ` L ${sx.toFixed(1)} ${sy.toFixed(1)} Q ${pCurr[0]} ${pCurr[1]} ${ex.toFixed(1)} ${ey.toFixed(1)}`;
+  }
+  const last = pts[pts.length - 1];
+  d += ` L ${last[0]} ${last[1]}`;
+  return d;
+}
+
+function buildWirePath(w) {
+  const p1 = PIN_POS[w.from];
+  const p2 = PIN_POS[w.to];
+  if (!p1 || !p2) return "";
+  if (wireMode === "curve") {
+    const s1 = stubPoint(p1, 55), s2 = stubPoint(p2, 55);
+    if (w.via && w.via.length > 0) {
+      const mid = w.via[Math.floor(w.via.length / 2)];
+      return `M ${p1.x} ${p1.y} Q ${s1[0]} ${s1[1]} ${mid[0]} ${mid[1]} T ${p2.x} ${p2.y}`;
+    }
+    return `M ${p1.x} ${p1.y} C ${s1[0]} ${s1[1]}, ${s2[0]} ${s2[1]}, ${p2.x} ${p2.y}`;
+  }
+
+  // Orthogonal routing with rounded corners
+  const s1 = stubPoint(p1, 18);
+  const s2 = stubPoint(p2, 18);
+  const raw = [[p1.x, p1.y], s1];
+  if (w.via && w.via.length > 0) {
+    w.via.forEach(pt => raw.push(pt));
+  }
+  raw.push(s2, [p2.x, p2.y]);
+
+  // Ensure orthogonal segments between consecutive waypoints
+  const ortho = [raw[0]];
+  for (let i = 1; i < raw.length; i++) {
+    const prev = ortho[ortho.length - 1];
+    const curr = raw[i];
+    if (Math.abs(prev[0] - curr[0]) > 0.5 && Math.abs(prev[1] - curr[1]) > 0.5) {
+      // Insert elbow matching departure axis
+      if (i === 1 && (p1.side === "top" || p1.side === "bottom")) {
+        ortho.push([prev[0], curr[1]]);
+      } else {
+        ortho.push([curr[0], prev[1]]);
+      }
+    }
+    ortho.push(curr);
+  }
+  return roundedPolyPath(ortho, 9);
+}
+
+function renderInlineComponent(w, parent) {
+  const ic = w.inlineComp;
+  if (!ic) return;
+  const g = el("g", {
+    class: "inline-comp",
+    "data-wire-id": w.id,
+    "data-layer": w.layer
+  }, parent);
+
+  if (ic.type === "resistor") {
+    el("rect", { x: ic.x - 24, y: ic.y - 8, width: 48, height: 16, rx: 5, fill: "#fde68a", stroke: "#92400e", "stroke-width": 1.6 }, g);
+    ic.bands.forEach((c, i) => {
+      el("rect", { x: ic.x - 16 + i * 9, y: ic.y - 7.5, width: 4.5, height: 15, fill: c }, g);
+    });
+    el("rect", { x: ic.x - 36, y: ic.y - 23, width: 72, height: 13, rx: 3, fill: "#ffffff", stroke: "#cbd5e1" }, g);
+    el("text", { x: ic.x, y: ic.y - 13, "text-anchor": "middle", "font-size": 9, "font-weight": 800, fill: "#7c2d12" }, g).textContent = ic.label;
+  } else if (ic.type === "ferrite2") {
+    [-16, 16].forEach(dx => {
+      el("rect", { x: ic.x + dx - 10, y: ic.y - 9, width: 20, height: 18, rx: 4, fill: "#334155", stroke: "#0f172a", "stroke-width": 1.6 }, g);
+    });
+    el("rect", { x: ic.x - 42, y: ic.y + 13, width: 84, height: 14, rx: 3, fill: "#ffffff", stroke: "#7c3aed" }, g);
+    el("text", { x: ic.x, y: ic.y + 23, "text-anchor": "middle", "font-size": 9, "font-weight": 800, fill: "#4c1d95" }, g).textContent = ic.label;
+  } else if (ic.type === "shield") {
+    el("ellipse", { cx: ic.x + 5, cy: ic.y, rx: 14, ry: 22, fill: "none", stroke: "#475569", "stroke-width": 2, "stroke-dasharray": "4,2" }, g);
+    el("rect", { x: ic.x - 95, y: ic.y - 9, width: 82, height: 15, rx: 3, fill: "#f1f5f9", stroke: "#475569" }, g);
+    el("text", { x: ic.x - 54, y: ic.y + 2, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#1e293b" }, g).textContent = ic.label;
+  } else if (ic.type === "pulldown_note") {
+    el("rect", { x: ic.x - 44, y: ic.y - 24, width: 88, height: 15, rx: 3, fill: "#fffbeb", stroke: "#d97706", "stroke-dasharray": "3,2" }, g);
+    el("text", { x: ic.x, y: ic.y - 13, "text-anchor": "middle", "font-size": 8.5, "font-weight": 700, fill: "#92400e" }, g).textContent = ic.label;
+  }
+}
+
+function renderWires() {
+  const wireLayer = document.getElementById("layer-wires");
+  const inlineLayer = document.getElementById("layer-inline");
+  wireLayer.innerHTML = "";
+  inlineLayer.innerHTML = "";
+
+  WIRES.forEach(w => {
+    const cm = COLOR_MAP[w.colorType] || COLOR_MAP.sig;
+    const d = buildWirePath(w);
+    const wg = el("g", {
+      class: "wire-group",
+      "data-wire-id": w.id,
+      "data-layer": w.layer,
+      "data-color": w.colorType
+    }, wireLayer);
+
+    el("path", {
+      d, fill: "none", stroke: "#ffffff", "stroke-opacity": 0.78,
+      "stroke-width": cm.width + 3.2, "stroke-linecap": "round", "stroke-linejoin": "round",
+      class: "wire-halo"
+    }, wg);
+
+    const mainAttrs = {
+      d, fill: "none", stroke: cm.stroke,
+      "stroke-width": cm.width, "stroke-linecap": "round", "stroke-linejoin": "round",
+      class: "wire-main"
+    };
+    if (w.dashed) mainAttrs["stroke-dasharray"] = "7,4";
+    el("path", mainAttrs, wg);
+
+    el("path", {
+      d, fill: "none", stroke: "transparent", "stroke-width": 15,
+      "stroke-linecap": "round", class: "wire-hit"
+    }, wg);
+
+    if (w.inlineComp) renderInlineComponent(w, inlineLayer);
+
+    wg.addEventListener("mouseenter", e => {
+      const p1 = PIN_POS[w.from], p2 = PIN_POS[w.to];
+      const routeText = `${w.from} (${p1 ? p1.pin.label : ""}) -> ${w.to} (${p2 ? p2.pin.label : ""})`;
+      showTooltip(e, routeText, `${w.voltage} | ${LAYER_LABELS[w.layer]}`, w.note);
+      if (!pinnedTarget) applyHighlight({ type: "wire", id: w.id });
+    });
+    wg.addEventListener("mousemove", moveTooltip);
+    wg.addEventListener("mouseleave", () => {
+      hideTooltip();
+      if (!pinnedTarget) clearHighlight();
+    });
+    wg.addEventListener("click", e => {
+      e.stopPropagation();
+      togglePinSelection({ type: "wire", id: w.id });
+    });
+  });
+  applyLayerVisibility();
+}
+
+// ===== TOOLTIP =====
+const tooltipEl = document.getElementById("tooltip");
+function showTooltip(e, route, volt, note) {
+  tooltipEl.innerHTML = `
+    <div class="tt-route">${escapeHtml(route)}</div>
+    <div class="tt-volt">${escapeHtml(volt)}</div>
+    <div class="tt-note">${escapeHtml(note || "")}</div>
+  `;
+  tooltipEl.style.display = "block";
+  moveTooltip(e);
+}
+function moveTooltip(e) {
+  const pad = 14;
+  let x = e.clientX + pad;
+  let y = e.clientY + pad;
+  const r = tooltipEl.getBoundingClientRect();
+  if (x + r.width > window.innerWidth - 10) x = e.clientX - r.width - pad;
+  if (y + r.height > window.innerHeight - 10) y = e.clientY - r.height - pad;
+  tooltipEl.style.left = `${x}px`;
+  tooltipEl.style.top = `${y}px`;
+}
+function hideTooltip() { tooltipEl.style.display = "none"; }
+
+function escapeHtml(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+}
+
+// ===== HIGHLIGHT & INSPECTOR =====
+function applyHighlight(target) {
+  const hlWires = new Set();
+  const hlMods = new Set();
+  const hlPins = new Set();
+
+  if (target.type === "wire") {
+    const w = WIRE_BY_ID[target.id];
+    if (w) {
+      hlWires.add(w.id);
+      hlPins.add(w.from);
+      hlPins.add(w.to);
+      hlMods.add(w.from.split(":")[0]);
+      hlMods.add(w.to.split(":")[0]);
+    }
+  } else if (target.type === "pin") {
+    hlPins.add(target.id);
+    hlMods.add(target.id.split(":")[0]);
+    (WIRES_BY_PIN[target.id] || []).forEach(w => {
+      if (!isWireVisible(w)) return;
+      hlWires.add(w.id);
+      hlPins.add(w.from);
+      hlPins.add(w.to);
+      hlMods.add(w.from.split(":")[0]);
+      hlMods.add(w.to.split(":")[0]);
+    });
+  } else if (target.type === "module") {
+    hlMods.add(target.id);
+    (WIRES_BY_MOD[target.id] || []).forEach(w => {
+      if (!isWireVisible(w)) return;
+      hlWires.add(w.id);
+      hlPins.add(w.from);
+      hlPins.add(w.to);
+      hlMods.add(w.from.split(":")[0]);
+      hlMods.add(w.to.split(":")[0]);
+    });
+  }
+
+  document.querySelectorAll(".wire-group").forEach(n => {
+    const id = n.dataset.wireId;
+    n.classList.toggle("highlighted", hlWires.has(id));
+    n.classList.toggle("dimmed", !hlWires.has(id));
+  });
+  document.querySelectorAll(".inline-comp").forEach(n => {
+    const id = n.dataset.wireId;
+    n.classList.toggle("dimmed", !hlWires.has(id));
+  });
+  document.querySelectorAll(".module-group").forEach(n => {
+    const id = n.dataset.modId;
+    n.classList.toggle("highlighted", hlMods.has(id));
+    n.classList.toggle("dimmed", !hlMods.has(id));
+  });
+  document.querySelectorAll(".pin-group").forEach(n => {
+    n.classList.toggle("pin-active", hlPins.has(n.dataset.pin));
+  });
+
+  // Draw glowing halos on active endpoints
+  const phLayer = document.getElementById("layer-pin-highlights");
+  phLayer.innerHTML = "";
+  hlPins.forEach(pk => {
+    const p = PIN_POS[pk];
+    if (p) {
+      el("circle", {
+        cx: p.x, cy: p.y, r: 10, fill: "none", stroke: "#facc15", "stroke-width": 3, "stroke-opacity": 0.95,
+        "pointer-events": "none"
+      }, phLayer);
+    }
+  });
+
+  updateInspector(target);
+}
+
+function clearHighlight() {
+  document.querySelectorAll(".wire-group").forEach(n => n.classList.remove("highlighted", "dimmed"));
+  document.querySelectorAll(".inline-comp").forEach(n => n.classList.remove("dimmed"));
+  document.querySelectorAll(".module-group").forEach(n => n.classList.remove("highlighted", "dimmed"));
+  document.querySelectorAll(".pin-group").forEach(n => n.classList.remove("pin-active"));
+  document.getElementById("layer-pin-highlights").innerHTML = "";
+}
+
+function togglePinSelection(target) {
+  if (pinnedTarget && pinnedTarget.type === target.type && pinnedTarget.id === target.id) {
+    unpinSelection();
+    return;
+  }
+  pinnedTarget = target;
+  applyHighlight(target);
+  const banner = document.getElementById("selection-banner");
+  const txt = document.getElementById("selection-text");
+  if (target.type === "wire") txt.textContent = `Đang ghim dây: ${WIRE_BY_ID[target.id].name}`;
+  else if (target.type === "module") txt.textContent = `Đang ghim module: ${MOD_BY_ID[target.id].name}`;
+  else txt.textContent = `Đang ghim chân: ${target.id}`;
+  banner.classList.add("visible");
+}
+
+function unpinSelection() {
+  pinnedTarget = null;
+  document.getElementById("selection-banner").classList.remove("visible");
+  clearHighlight();
+}
+
+function updateInspector(target) {
+  const box = document.getElementById("inspector-content");
+  if (target.type === "wire") {
+    const w = WIRE_BY_ID[target.id];
+    const p1 = PIN_POS[w.from], p2 = PIN_POS[w.to];
+    const cm = COLOR_MAP[w.colorType] || COLOR_MAP.sig;
+    box.innerHTML = `
+      <div class="info-card">
+        <h3>${escapeHtml(w.name)}</h3>
+        <div class="info-row"><span class="badge-volt ${cm.badge}">${escapeHtml(w.voltage)}</span> &nbsp; <strong>Lớp:</strong> ${escapeHtml(LAYER_LABELS[w.layer])}</div>
+        <div class="info-row"><strong>Từ chân:</strong> <code>${escapeHtml(p1.mod.name)}</code> &rarr; <code>${escapeHtml(p1.pin.label)}</code></div>
+        <div class="info-row"><strong>Đến chân:</strong> <code>${escapeHtml(p2.mod.name)}</code> &rarr; <code>${escapeHtml(p2.pin.label)}</code></div>
+        ${w.inlineComp ? `<div class="info-row"><strong>Linh kiện phụ trên dây:</strong> <span style="color:#fde047;font-weight:700">${escapeHtml(w.inlineComp.label)}</span></div>` : ""}
+        <div class="safety-alert amber" style="margin-top:8px;"><strong>Lưu ý an toàn &amp; thi công:</strong><br/>${escapeHtml(w.note)}</div>
+      </div>
+    `;
+  } else if (target.type === "pin") {
+    const p = PIN_POS[target.id];
+    const wires = WIRES_BY_PIN[target.id] || [];
+    box.innerHTML = `
+      <div class="info-card">
+        <h3>Chân ${escapeHtml(p.pin.label)}</h3>
+        <div class="info-row"><strong>Module:</strong> ${escapeHtml(p.mod.name)} (<code>${escapeHtml(p.mod.bom)}</code>)</div>
+        <div class="info-row"><strong>Mức áp / Loại:</strong> <code>${escapeHtml(p.pin.volt || "")}</code></div>
+        <div class="safety-alert blue"><strong>Ghi chú chân:</strong> ${escapeHtml(p.pin.note || p.mod.note)}</div>
+        <div class="info-row" style="margin-top:8px;"><strong>Các dây nối vào chân này (${wires.length}):</strong></div>
+        <div class="conn-list">
+          ${wires.map(w => `
+            <div class="conn-item" style="border-left-color:${(COLOR_MAP[w.colorType]||COLOR_MAP.sig).stroke}" onclick="selectWireFromList('${w.id}')">
+              <div class="ci-title">${escapeHtml(w.name)}</div>
+              <div class="ci-path">${escapeHtml(w.from)} &rarr; ${escapeHtml(w.to)} (${escapeHtml(w.voltage)})</div>
+            </div>
+          `).join("") || `<div class="info-row" style="color:#94a3b8">Chân không đấu dây ngoài (NC / Cấm / Bỏ trống).</div>`}
+        </div>
+      </div>
+    `;
+  } else if (target.type === "module") {
+    const m = MOD_BY_ID[target.id];
+    const wires = WIRES_BY_MOD[m.id] || [];
+    box.innerHTML = `
+      <div class="info-card">
+        <h3>[${escapeHtml(m.bom)}] ${escapeHtml(m.name)}</h3>
+        <div class="safety-alert amber" style="margin-bottom:8px;">${escapeHtml(m.note)}</div>
+        <div class="info-row"><strong>Danh sách dây kết nối (${wires.length}):</strong></div>
+        <div class="conn-list">
+          ${wires.map(w => `
+            <div class="conn-item" style="border-left-color:${(COLOR_MAP[w.colorType]||COLOR_MAP.sig).stroke}" onclick="selectWireFromList('${w.id}')">
+              <div class="ci-title">${escapeHtml(w.name)}</div>
+              <div class="ci-path">${escapeHtml(w.from)} &rarr; ${escapeHtml(w.to)} (${escapeHtml(w.voltage)})</div>
+            </div>
+          `).join("")}
+        </div>
+      </div>
+    `;
+  }
+}
+
+window.selectWireFromList = function(wireId) {
+  switchSidebarTab("inspector");
+  pinnedTarget = { type: "wire", id: wireId };
+  applyHighlight(pinnedTarget);
+  document.getElementById("selection-text").textContent = `Đang ghim dây: ${WIRE_BY_ID[wireId].name}`;
+  document.getElementById("selection-banner").classList.add("visible");
+};
+
+// ===== LAYER FILTERING =====
+function isWireVisible(w) {
+  if (!activeLayers.has(w.layer)) return false;
+  if (!showGnd && w.colorType === "gnd") return false;
+  return true;
+}
+
+function applyLayerVisibility() {
+  document.querySelectorAll(".wire-group").forEach(n => {
+    const layer = n.dataset.layer;
+    const isGnd = n.dataset.color === "gnd";
+    n.classList.toggle("hidden-layer", !activeLayers.has(layer));
+    n.classList.toggle("hidden-gnd", !showGnd && isGnd);
+  });
+  document.querySelectorAll(".inline-comp").forEach(n => {
+    n.classList.toggle("hidden-layer", !activeLayers.has(n.dataset.layer));
+  });
+  if (pinnedTarget) applyHighlight(pinnedTarget);
+}
+
+function syncFilterButtons() {
+  const allOn = activeLayers.size === 5;
+  document.querySelectorAll("#layer-filters .btn-chip").forEach(btn => {
+    const l = btn.dataset.layer;
+    if (l === "all") btn.classList.toggle("active", allOn);
+    else btn.classList.toggle("active", !allOn && activeLayers.has(l));
+  });
+}
+
+function handleLayerClick(layer) {
+  if (layer === "all") {
+    activeLayers = new Set(["power", "rpi", "drive", "arm", "i2c_ui"]);
+  } else if (activeLayers.size === 5) {
+    activeLayers = new Set([layer]);
+  } else if (activeLayers.has(layer)) {
+    activeLayers.delete(layer);
+    if (activeLayers.size === 0) activeLayers = new Set(["power", "rpi", "drive", "arm", "i2c_ui"]);
+  } else {
+    activeLayers.add(layer);
+  }
+  syncFilterButtons();
+  applyLayerVisibility();
+}
+
+// ===== ZOOM & PAN =====
+const stage = document.getElementById("canvas-stage");
+const svgEl = document.getElementById("workbench");
+const viewport = document.getElementById("viewport");
+let view = { x: 0, y: 0, scale: 0.45 };
+let isPanning = false;
+let panStart = { x: 0, y: 0 };
+
+function updateTransform() {
+  viewport.setAttribute("transform", `translate(${view.x.toFixed(2)}, ${view.y.toFixed(2)}) scale(${view.scale.toFixed(4)})`);
+  document.getElementById("zoom-pct").textContent = `${Math.round(view.scale * 100)}%`;
+}
+
+function fitToScreen() {
+  const rect = stage.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const vbW = 2900, vbH = 2020;
+  // Convert screen pixels to viewBox units based on preserveAspectRatio="xMidYMid meet"
+  const s = Math.min(rect.width / vbW, rect.height / vbH);
+  // Since viewport transform operates in SVG user coordinates (2900x2020), scale=1 fits the 2900x2020 canvas!
+  // Let's keep view.scale in user-space relative to fit, OR better: remove viewBox scaling ambiguity by mapping user coords directly!
+  view.scale = 0.96;
+  view.x = 2900 * 0.02;
+  view.y = 2020 * 0.02;
+  updateTransform();
+}
+
+function clientToSvg(clientX, clientY) {
+  const pt = svgEl.createSVGPoint();
+  pt.x = clientX;
+  pt.y = clientY;
+  const ctm = svgEl.getScreenCTM();
+  if (!ctm) return { x: 0, y: 0 };
+  const p = pt.matrixTransform(ctm.inverse());
+  return { x: p.x, y: p.y };
+}
+
+stage.addEventListener("wheel", e => {
+  e.preventDefault();
+  const factor = e.deltaY < 0 ? 1.14 : 1 / 1.14;
+  const nextScale = Math.max(0.35, Math.min(5.0, view.scale * factor));
+  const svgPt = clientToSvg(e.clientX, e.clientY);
+  const wx = (svgPt.x - view.x) / view.scale;
+  const wy = (svgPt.y - view.y) / view.scale;
+  view.scale = nextScale;
+  view.x = svgPt.x - wx * view.scale;
+  view.y = svgPt.y - wy * view.scale;
+  updateTransform();
+}, { passive: false });
+
+stage.addEventListener("mousedown", e => {
+  if (e.button !== 0 && e.button !== 1) return;
+  if (e.button === 0 && (e.target.closest(".wire-group") || e.target.closest(".module-group"))) return;
+  isPanning = true;
+  stage.classList.add("panning");
+  const p = clientToSvg(e.clientX, e.clientY);
+  panStart = { x: p.x - view.x, y: p.y - view.y };
+});
+
+window.addEventListener("mousemove", e => {
+  if (!isPanning) return;
+  const p = clientToSvg(e.clientX, e.clientY);
+  view.x = p.x - panStart.x;
+  view.y = p.y - panStart.y;
+  updateTransform();
+});
+
+window.addEventListener("mouseup", () => {
+  isPanning = false;
+  stage.classList.remove("panning");
+});
+
+stage.addEventListener("click", e => {
+  if (!e.target.closest(".wire-group") && !e.target.closest(".module-group") && !e.target.closest(".pin-group")) {
+    unpinSelection();
+  }
+});
+
+function focusOnCoords(wx, wy, targetScale = 1.9) {
+  view.scale = targetScale;
+  view.x = 1450 - wx * view.scale;
+  view.y = 1010 - wy * view.scale;
+  updateTransform();
+}
+
+// ===== SEARCH =====
+const searchInput = document.getElementById("search-input");
+const searchResults = document.getElementById("search-results");
+searchInput.addEventListener("input", () => {
+  const q = searchInput.value.trim().toLowerCase();
+  if (!q) { searchResults.classList.remove("open"); return; }
+  const hits = [];
+  MODULES.forEach(m => {
+    if (`${m.name} ${m.bom} ${m.note}`.toLowerCase().includes(q)) {
+      hits.push({ type: "module", id: m.id, title: `[${m.bom}] ${m.name}`, tag: "MODULE", x: m.x + m.w / 2, y: m.y + m.h / 2 });
+    }
+    m.pins.forEach(p => {
+      if (`${p.id} ${p.label} ${p.note} ${p.volt}`.toLowerCase().includes(q)) {
+        hits.push({ type: "pin", id: `${m.id}:${p.id}`, title: `${m.id} — ${p.label}`, tag: p.volt || "PIN", x: m.x + p.dx, y: m.y + p.dy });
+      }
+    });
+  });
+  WIRES.forEach(w => {
+    if (`${w.name} ${w.note} ${w.from} ${w.to}`.toLowerCase().includes(q)) {
+      const p1 = PIN_POS[w.from];
+      hits.push({ type: "wire", id: w.id, title: w.name, tag: w.voltage, x: p1.x, y: p1.y });
+    }
+  });
+
+  const top = hits.slice(0, 14);
+  searchResults.innerHTML = top.map((h, idx) => `
+    <div class="sr-item" data-idx="${idx}">
+      <span>${escapeHtml(h.title)}</span>
+      <span class="sr-tag">${escapeHtml(h.tag)}</span>
+    </div>
+  `).join("") || `<div class="sr-item"><span>Không tìm thấy kết quả khớp "${escapeHtml(q)}"</span></div>`;
+  searchResults.classList.add("open");
+
+  searchResults.querySelectorAll(".sr-item[data-idx]").forEach(item => {
+    item.addEventListener("click", () => {
+      const h = top[Number(item.dataset.idx)];
+      switchSidebarTab("inspector");
+      togglePinSelection({ type: h.type, id: h.id });
+      focusOnCoords(h.x, h.y, 1.85);
+      searchResults.classList.remove("open");
+    });
+  });
+});
+
+// ===== TABS & TOOLBAR EVENTS =====
+function switchSidebarTab(tabName) {
+  document.querySelectorAll(".stab").forEach(t => t.classList.toggle("active", t.dataset.tab === tabName));
+  document.querySelectorAll(".tab-pane").forEach(p => p.classList.toggle("active", p.id === `tab-${tabName}`));
+}
+document.querySelectorAll(".stab").forEach(t => t.addEventListener("click", () => switchSidebarTab(t.dataset.tab)));
+
+document.querySelectorAll("#layer-filters .btn-chip").forEach(btn => {
+  btn.addEventListener("click", () => handleLayerClick(btn.dataset.layer));
+});
+
+document.getElementById("btn-toggle-gnd").addEventListener("click", function() {
+  showGnd = !showGnd;
+  this.textContent = showGnd ? "Hiện GND" : "Đã ẩn GND";
+  this.classList.toggle("toggled", !showGnd);
+  applyLayerVisibility();
+});
+
+document.getElementById("btn-wire-style").addEventListener("click", function() {
+  wireMode = wireMode === "ortho" ? "curve" : "ortho";
+  this.textContent = wireMode === "ortho" ? "Dây: Vuông bo" : "Dây: Cong mượt";
+  this.classList.toggle("toggled", wireMode === "curve");
+  renderWires();
+  if (pinnedTarget) applyHighlight(pinnedTarget);
+});
+
+document.getElementById("btn-open-warn").addEventListener("click", () => {
+  document.getElementById("sidebar").classList.remove("collapsed");
+  switchSidebarTab("safety");
+});
+
+document.getElementById("btn-toggle-sidebar").addEventListener("click", function() {
+  const sb = document.getElementById("sidebar");
+  sb.classList.toggle("collapsed");
+  this.textContent = sb.classList.contains("collapsed") ? "Mở bảng" : "Ẩn bảng";
+});
+
+document.getElementById("btn-clear-sel").addEventListener("click", unpinSelection);
+document.getElementById("zoom-in").addEventListener("click", () => {
+  view.scale = Math.min(5.0, view.scale * 1.25);
+  updateTransform();
+});
+document.getElementById("zoom-out").addEventListener("click", () => {
+  view.scale = Math.max(0.35, view.scale / 1.25);
+  updateTransform();
+});
+document.getElementById("zoom-100").addEventListener("click", () => {
+  view.scale = 1.6;
+  view.x = 1450 - 1500 * view.scale;
+  view.y = 1010 - 920 * view.scale;
+  updateTransform();
+});
+document.getElementById("zoom-fit").addEventListener("click", fitToScreen);
+
+window.addEventListener("keydown", e => {
+  if (document.activeElement === searchInput) return;
+  if (e.key === "Escape") unpinSelection();
+  else if (e.key === "0") handleLayerClick("all");
+  else if (e.key === "1") handleLayerClick("power");
+  else if (e.key === "2") handleLayerClick("rpi");
+  else if (e.key === "3") handleLayerClick("drive");
+  else if (e.key === "4") handleLayerClick("arm");
+  else if (e.key === "5") handleLayerClick("i2c_ui");
+});
+
+function collectPinCoords() {
+  document.querySelectorAll(".pin-group[data-pin]").forEach(pg => {
+    const key = pg.dataset.pin;
+    const pad = pg.querySelector(".pin-pad");
+    if (pad && PIN_POS[key]) {
+      PIN_POS[key].x = Number(pad.getAttribute("cx"));
+      PIN_POS[key].y = Number(pad.getAttribute("cy"));
+    }
+  });
+}
+
+// INIT
+indexData();
+renderZones();
+renderModules();
+collectPinCoords();
+renderWires();
+fitToScreen();
+</script>
+</body>
+</html>

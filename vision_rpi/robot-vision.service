@@ -1,0 +1,23 @@
+# File mẫu systemd unit cho dịch vụ Dual-Camera Vision & UART1 Health trên Raspberry Pi 4B.
+# Chạy `sudo bash setup_rpi.sh` để tự động render đường dẫn repo thực tế vào
+# `/etc/systemd/system/robot-vision.service` và kích hoạt auto-start khi boot.
+
+[Unit]
+Description=Robot Harvester Dual-Camera Vision & UART1 Health Service
+After=network.target
+Wants=network.target
+
+[Service]
+Type=simple
+User=admin
+Group=admin
+WorkingDirectory=/home/admin/robot_harvester/vision_rpi
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/home/admin/robot_venv/bin/python /home/admin/robot_harvester/vision_rpi/camera_stream.py
+Restart=always
+RestartSec=3
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target

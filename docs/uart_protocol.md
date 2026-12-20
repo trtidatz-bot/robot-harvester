@@ -1,0 +1,134 @@
+# Đặc tả Giao thức UART1 Cứng (`RPi 4B <-> ESP32-S3`) & Trạng thái Hệ thống
+
+- **Phạm vi:** Liên kết giao tiếp hai chiều theo thời gian thực giữa **Raspberry Pi 4 Model B** (Thị giác kép + FSM *Look-then-Move*) và **ESP32-S3-DevKitC-1 N8R2** (Chấp hành + Cảm biến). *(Trạng thái hệ thống hiển thị tập trung trên Web Dashboard `http://thha.local:5000/` & Serial ESP32; dùng `3× công tắc hành trình KW12-3` cho Homing và `1× MG996R` tại hàm kẹp.)*
+- **Trạng thái:** **ĐÃ KHÓA CHUẨN (Gate 1 SSOT)** — đồng bộ giữa `docs/wiring_architecture.md`, `vision_rpi/uart_health.py`, và `firmware_esp32/include/uart_protocol.h`.
+
+---
+
+## 1. Lớp Vật lý & Kết nối Phần cứng (`UART1`)
+
+| Thông số | Raspberry Pi 4B (`A4`) | ESP32-S3-DevKitC-1 (`1.03`) | Ghi chú |
+|---|---|---|---|
+| **Cổng UART** | `/dev/serial0` → `/dev/ttyAMA0` (PL011) | `UART1` phần cứng | Tuyệt đối **không dùng cáp USB** nối giữa Pi và ESP32 |
+| **Chân TX → RX** | `J8 Pin 8` (`GPIO14 / TXD0`, `3.3V`) | `GPIO18` (`RPI_UART_RX`, `3.3V`) | Cắm thẳng (dùng chung nguồn `WH-468 5V 5A`) |
+| **Chân RX ← TX** | `J8 Pin 10` (`GPIO15 / RXD0`, `3.3V`) | `GPIO17` (`RPI_UART_TX`, `3.3V`) | Rút giắc khỏi RPi khi cắm USB nạp ESP32 |
+| **Mass tham chiếu** | `J8 Pin 6` (`GND`) | `GND` (Star Ground) | Đầu nối `1×3P` + giắc khóa `JST-XH 4P` |
+| **Thông số Baud** | **`115200 bps`**, `8N1` (no parity, 1 stop) | **`115200 bps`**, `8N1` | Hardware flow control: **None** |
+
+---
+
+## 2. Khung Bản tin Nhị phân (Binary Frame Format)
+
+Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
+
+| Offset | Trường | Kích thước | Giá trị / Ý nghĩa |
+|---|---|---:|---|
+| `0` | `SOF0` | `1 byte` | `0xAA` (byte đồng bộ đầu khung 1) |
+| `1` | `SOF1` | `1 byte` | `0x55` (byte đồng bộ đầu khung 2) |
+| `2` | `SEQ` | `1 byte` | Số thứ tự gói tin (`0..255`, tự tăng vòng tròn) |
+| `3` | `MSG_TYPE` | `1 byte` | Mã loại bản tin (`0x01..0xFF`) |
+| `4` | `LEN` | `1 byte` | Độ dài `PAYLOAD` (`0..64` bytes) |
+| `5` | `PAYLOAD` | `LEN bytes` | Dữ liệu bản tin |
+| `5 + LEN` | `CRC16_L` | `1 byte` | Byte thấp của `CRC16` (`CRC & 0xFF`) |
+| `6 + LEN` | `CRC16_H` | `1 byte` | Byte cao của `CRC16` (`(CRC >> 8) & 0xFF`) |
+
+- **Thuật toán kiểm lỗi:** **`CRC-16/CCITT-FALSE`**
+  - Đa thức: `0x1021`
+  - Giá trị khởi tạo (`init`): `0xFFFF`
+  - `xorout`: `0x0000`, `refin = False`, `refout = False`
+  - Phạm vi tính CRC: `[SEQ, MSG_TYPE, LEN, PAYLOAD[0 .. LEN-1]]` (không tính 2 byte `SOF` và 2 byte `CRC16`).
+  - Vector kiểm chuẩn: chuỗi ASCII `"123456789"` cho ra `0x29B1`.
+- **Tổng chiều dài 1 khung:** `7 + LEN` bytes (tối đa `71` bytes).
+
+---
+
+## 3. Cơ chế ACK/NACK, Heartbeat & Timeout Cứng
+
+| Tham số | Giá trị chuẩn | Hành vi áp dụng |
+|---|---:|---|
+| **Bản tin `MSG_ACK` (`0x01`)** | Payload `2 bytes` | `<BB`: `(ack_seq, ack_msg_type)` xác nhận nhận đúng CRC |
+| **Bản tin `MSG_NACK` (`0x02`)** | Payload `2 bytes` | `<BB`: `(nack_seq, err_code)` báo lỗi CRC/độ dài/không hỗ trợ |
+| **Timeout chờ `ACK`** | **`100 ms`** | Áp dụng cho các gói điều khiển (`CMD_*`) hoặc gói yêu cầu xác nhận |
+| **Số lần gửi lại (`Retry`)** | **`3` lần** | Sau 3 lần không nhận `ACK`, chuyển trạng thái cảnh báo mất đồng bộ |
+| **Chu kỳ Heartbeat / Health** | **`1000 ms` (`1 Hz`)** | RPi gửi `MSG_VISION_HEALTH` mỗi `1.0s` (và **gửi ngay lập tức** nếu trạng thái camera đổi); ESP32 gửi `MSG_ESP_TELEMETRY` phản hồi |
+| **Timeout mất kết nối UART** | **`3000 ms`** | Nếu `> 3.0s` không nhận khung hợp lệ từ RPi, ESP32 đánh dấu `rpi_connected = false` (báo `RPi: LOST UART!` qua log Serial & cờ trạng thái); ngược lại RPi đánh dấu `esp32_connected = false` trên Web Dashboard |
+
+---
+
+## 4. Bảng Mã Bản tin (Message Types)
+
+| `MSG_TYPE` | Tên gói | Hướng | Payload | Mô tả |
+|---:|---|---|---:|---|
+| `0x01` | `MSG_ACK` | Hai chiều | `2B` (`<BB`) | `ack_seq`, `ack_msg_type` |
+| `0x02` | `MSG_NACK` | Hai chiều | `2B` (`<BB`) | `nack_seq`, `err_code` |
+| `0x10` | `MSG_HEARTBEAT` | Hai chiều | `0..4B` | Gói giữ nhịp dự phòng (rỗng hoặc `uptime_s`) |
+| `0x11` | `MSG_VISION_HEALTH` | RPi → ESP32 | **`12B`** (`<BBHHBBBBH`) | Trạng thái 2 camera, FPS, số AprilTag, ID cây QR, FSM state |
+| `0x21` | `MSG_ESP_TELEMETRY` | ESP32 → RPi | **`10B`** (`<BHBhhh`) | Trạng thái trận đấu `230s`, mã lỗi HW, góc ước lượng 3 khớp cánh tay |
+| `0x22` | `MSG_IMU_ODOM` | ESP32 → RPi (`5 Hz`) | **`34B`** (`<hhhhhhhhhhhiiHBB`) | Góc Euler MPU6050, Accel/Gyro, vận tốc & quãng đường 2 bánh, cờ E-Stop |
+| `0x30` | `CMD_DRIVE` | RPi → ESP32 | **`6B`** (`<hHBB`) | Đặt vận tốc mục tiêu / giới hạn quãng đường / mode / vi sai IMU |
+| `0x31` | `CMD_STOP` | RPi → ESP32 | **`2B`** (`<BB`) | Phanh dừng / Soft E-Stop / Clear E-Stop |
+| `0x32` | `CMD_SET_SPEED_CFG` | RPi → ESP32 | **`6B`** (`<HBBH`) | Cấu hình vận tốc chuẩn từ Web (`mm/s`), `max_pwm <= 80%`, `diff_ratio` |
+| `0x40` | `CMD_ARM_MOVE` | RPi → ESP32 | **`8B`** (`<hhhH`) | Gửi góc mục tiêu `(theta_base, theta_sh, theta_el)` kèm Soft Limit |
+| `0x41` | `CMD_GRIPPER` | RPi → ESP32 | **`2B`** (`<BB`) | Đóng/mở `MG996R` ngàm kẹp (hỗ trợ tự nhấc trục Z `+25 mm` tháo móc) |
+| `0x43` | `CMD_ARM_HOME` | RPi → ESP32 | **`1B`** (`<B`) | Chạy chu trình Homing `3× KW12-3` (`Khuỷu -> Vai -> Đế`) & gập tay `SAFE_FOLD` |
+
+### 4.1. Chi tiết `0x11 MSG_VISION_HEALTH` (`12 bytes`, struct `<BBHHBBBBH`)
+
+| Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
+|---:|---|---|---|
+| `0` | `cam_main_status` | `uint8` | Camera 1 (`Logitech C930e` USB): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
+| `1` | `cam_qr_status` | `uint8` | Camera 2 (`RPi V1.3 OV5647` CSI): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
+| `2..3` | `cam_main_fps_x10` | `uint16` | FPS Camera 1 nhân `10` (VD: `300` = `30.0 fps`) |
+| `4..5` | `cam_qr_fps_x10` | `uint16` | FPS Camera 2 nhân `10` (VD: `600` = `60.0 fps`) |
+| `6` | `tag_count` | `uint8` | Số lượng `AprilTag 35×35 mm` đang nhận diện (`0..255`) |
+| `7` | `qr_tree_id` | `uint8` | ID cây QR gần nhất (`0` nếu chưa đọc được cây nào) |
+| `8` | `fsm_state` | `uint8` | `0=BOOT`, `1=READY`, `2=CRUISE`, `3=STOP_AT_TREE`, `4=VISION_IK`, `5=PICK_DEPOSIT`, `6=CUTOFF_RETURN`, `7=DONE`, `255=FAULT` |
+| `9` | `vision_flags` | `uint8` | Bitmask cờ cảnh báo:<br>• `bit0 (0x01)`: `CAM_MAIN_ERR`<br>• `bit1 (0x02)`: `CAM_QR_ERR`<br>• `bit2 (0x04)`: `CAM_MAIN_UNSTABLE`<br>• `bit3 (0x08)`: `CAM_QR_UNSTABLE`<br>• `bit4 (0x10)`: `STREAM_ACTIVE` (HTTP MJPEG live monitor đang chạy) |
+| `10..11` | `uptime_s` | `uint16` | Thời gian chạy dịch vụ thị giác (giây, bão hòa tại `65535`) |
+
+> **Tiêu chí ổn định camera phía RPi (`vision_rpi/`):**
+> - `INIT (0)`: Đang khởi tạo thiết bị (chưa quá thời gian chờ khởi động).
+> - `OK (1)`: Đọc khung hình liên tục, FPS $\ge$ ngưỡng tối thiểu (`C930e >= 10.0 fps`, `OV5647 >= 15.0 fps`).
+> - `UNSTABLE (2)`: Kết nối mở được nhưng FPS sụt dưới ngưỡng ổn định hoặc rớt `1..9` khung hình liên tiếp.
+> - `FAIL (3)`: Không tìm thấy thiết bị, lỗi mở camera lúc khởi động hoặc rớt $\ge 10$ khung hình liên tiếp (`CAM_MAX_CONSECUTIVE_FAILS = 10`). Khi `FAIL`, RPi không crash mà tự thử kết nối lại mỗi `3.0s` và gửi trạng thái qua `0x11 MSG_VISION_HEALTH` để báo ngay lên Web Dashboard `http://thha.local:5000/` & Serial ESP32.
+
+### 4.2. Chi tiết `0x21 MSG_ESP_TELEMETRY` (`10 bytes`, struct `<BHBhhh`)
+
+| Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
+|---:|---|---|---|
+| `0` | `match_active` | `uint8` | `0 = STANDBY` (cho phép OTA), `1 = RUNNING` (đã nhấn `LA16-11 Start`, khóa OTA, chạy bộ đếm `230s`) |
+| `1..2` | `match_elapsed_s` | `uint16` | Thời gian đã trôi qua từ khi bấm `LA16-11 Start` (giây) |
+| `3` | `hw_err_mask` | `uint8` | `bit0=LIMIT_BASE (0x01)`, `bit1=LIMIT_SHLD (0x02)`, `bit2=LIMIT_ELBW (0x04)`, `bit3=HOME_TIMEOUT (0x08)`, `bit4=I2C_BUS (0x10)` |
+| `4..5` | `arm_base_deg_x10` | `int16` | Góc khớp Đế xoay ước lượng từ bước (`độ × 10`) |
+| `6..7` | `arm_sh_deg_x10` | `int16` | Góc khớp Vai ước lượng từ bước (`độ × 10`) |
+| `8..9` | `arm_el_deg_x10` | `int16` | Góc khớp Khuỷu ước lượng từ bước (`độ × 10`) |
+
+### 4.3. Chi tiết `0x22 MSG_IMU_ODOM` (`34 bytes`, struct `<hhhhhhhhhhhiiHBB`)
+
+| Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
+|---:|---|---|---|
+| `0..5` | `roll_deg_x10`, `pitch_deg_x10`, `yaw_deg_x10` | `3× int16` | Góc nghiêng/hướng MPU6050 (`độ × 10`) |
+| `6..11` | `ax_mg`, `ay_mg`, `az_mg` | `3× int16` | Gia tốc 3 trục (`milli-g`) |
+| `12..17` | `gx_dps_x10`, `gy_dps_x10`, `gz_dps_x10` | `3× int16` | Vận tốc góc Gyro (`độ/giây × 10`) |
+| `18..21` | `left_vel_mm_s`, `right_vel_mm_s` | `2× int16` | Vận tốc đo từ 2 encoder `PCNT` (`mm/s`) |
+| `22..29` | `left_dist_mm`, `right_dist_mm` | `2× int32` | Quãng đường tích lũy 2 bánh (`mm`) |
+| `30..31` | `target_speed_mm_s` | `uint16` | Vận tốc đặt hiện hành (`mm/s`) |
+| `32` | `flags` | `uint8` | `bit0=IMU_OK (0x01)`, `bit1=IN_CURVE_180 (0x02)`, `bit2=ESTOP_LATCHED (0x04)`, `bit3=DRIVE_ACTIVE (0x08)` |
+| `33` | `pwm_pct` | `uint8` | Đỉnh `%PWM` thực xuất ra IBT-2 (`0..80`, khóa cứng `<= 80%`) |
+
+### 4.4. Chi tiết các gói Lệnh điều khiển (`0x30..0x43`, tự khóa lệnh tay từ Web khi `match_active == 1`)
+
+| Gói | Struct | Payload | Chi tiết các trường |
+|---|---|---|---|
+| `0x30 CMD_DRIVE` | `<hHBB` | **`6B`** | `speed_mm_s` (`int16`), `max_dist_mm` (`uint16`, `0`=chạy liên tục), `mode` (`0=STOP, 1=CRUISE_PID, 2=SLOW_QR, 3=TEST_FWD, 4=TEST_REV`), `flags` (`bit0=use_imu_curve_diff`) |
+| `0x31 CMD_STOP` | `<BB` | **`2B`** | `reason` (`0=NORMAL_BRAKE`, `1=SOFT_ESTOP`, `2=CLEAR_ESTOP`), `reserved` |
+| `0x32 CMD_SET_SPEED_CFG` | `<HBBH` | **`6B`** | `cruise_speed_mm_s` (`uint16`, `0..800`), `max_pwm_pct` (`uint8`, clamp `<= 80`), `reserved` (`uint8`), `diff_ratio_x1000` (`uint16`, mặc định `1520`) |
+| `0x40 CMD_ARM_MOVE` | `<hhhH` | **`8B`** | `base_deg_x10`, `sh_deg_x10`, `el_deg_x10` (`3× int16`), `speed_pct` (`uint16`) |
+| `0x41 CMD_GRIPPER` | `<BB` | **`2B`** | `action` (`0=OPEN`, `1=CLOSE`, `2=CLOSE_AND_LIFT_25MM`), `angle_deg` (`0..180`) |
+| `0x43 CMD_ARM_HOME` | `<B` | **`1B`** | `action` (`0=HOME_ALL_AND_FOLD`, `1=HOME_BASE_ONLY`, `2=HOME_SHLD_ONLY`, `3=HOME_ELBW_ONLY`, `4=FOLD_ONLY`) |
+
+---
+
+## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://thha.local:5000/`)
+
+Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `AprilTag`, `QR tree ID`, mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D` và đồng hồ trận `230s` được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard Read-Only `http://thha.local:5000/` (`/api/status`) và Serial debug của ESP32-S3.

@@ -1,0 +1,59 @@
+# ==============================================================================
+# Robot Harvester — .gitignore
+# Giữ lại mã nguồn (vision_rpi/, firmware_esp32/, cad/scripts/), tài liệu (docs/)
+# và cấu hình agent (.agents/). Bỏ qua file build, tạm, dữ liệu calib local trên
+# RPi 4B và file CAD nháp/export lớn.
+# ==============================================================================
+
+# --- Python / Virtualenv / Cache ---
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+robot_venv/
+.venv/
+venv/
+
+# --- PlatformIO / ESP32 Build ---
+.pio/
+firmware_esp32/.pio/
+firmware_esp32/.vscode/.browse.c_cpp.db*
+firmware_esp32/.vscode/c_cpp_properties.json
+firmware_esp32/.vscode/launch.json
+firmware_esp32/.vscode/ipch/
+
+# --- File hiệu chuẩn & cấu hình thực địa riêng trên Raspberry Pi ---
+# (Giữ nguyên local khi chạy git reset --hard từ vision_rpi/sync_github.sh)
+vision_rpi/calib_c930e.json
+vision_rpi/fruit_lab_config.json
+vision_rpi/*.jpg
+vision_rpi/*.jpeg
+vision_rpi/*.png
+vision_rpi/captures/
+
+# --- Ảnh / Video / Log / Tạm ---
+*.log
+*.tmp
+*.bak
+*.bak.*
+*.swp
+.vscode/*.log
+logs/
+log/
+captures/
+dataset/
+datasets/
+
+# --- CAD bản nháp, media & file export nặng ---
+cad/drafts/
+cad/media/
+cad/step/
+cad/stl/
+Inventor/OldVersions/
+
+# --- OS metadata ---
+.DS_Store
+Thumbs.db
+desktop.ini

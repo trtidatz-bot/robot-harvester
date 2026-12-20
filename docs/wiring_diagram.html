@@ -1,0 +1,799 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Sơ đồ Nối dây &amp; Pinout Hoàn chỉnh — Robot Harvester (ESP32-S3 N8R2 + RPi 4B)</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --card: #ffffff;
+      --border: #cbd5e1;
+      --text: #0f172a;
+      --muted: #475569;
+      --v14: #dc2626;
+      --v14-bg: #fee2e2;
+      --v6: #ea580c;
+      --v6-bg: #ffedd5;
+      --v5: #ca8a04;
+      --v5-bg: #fef9c3;
+      --v33: #2563eb;
+      --v33-bg: #dbeafe;
+      --gnd: #1e293b;
+      --gnd-bg: #e2e8f0;
+      --sig: #16a34a;
+      --sig-bg: #dcfce7;
+      --bus: #7c3aed;
+      --bus-bg: #ede9fe;
+      --ban: #991b1b;
+      --ban-bg: #fecaca;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 18px;
+      font-family: "Segoe UI", system-ui, -apple-system, Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.45;
+      font-size: 13px;
+    }
+
+    .container {
+      max-width: 1440px;
+      margin: 0 auto;
+    }
+
+    header.topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      background: linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 16px 22px;
+      border-radius: 12px;
+      margin-bottom: 14px;
+      box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
+    }
+
+    header.topbar h1 {
+      margin: 0 0 4px 0;
+      font-size: 20px;
+      letter-spacing: 0.2px;
+    }
+
+    header.topbar p {
+      margin: 0;
+      font-size: 12.5px;
+      color: #cbd5e1;
+    }
+
+    .btn-print {
+      background: #22c55e;
+      color: #052e16;
+      border: none;
+      padding: 10px 18px;
+      border-radius: 8px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.2);
+    }
+    .btn-print:hover { background: #4ade80; }
+
+    .legend {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .legend-title { font-weight: 700; margin-right: 6px; color: var(--text); }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-weight: 700;
+      font-size: 11.5px;
+      border: 1px solid rgba(0,0,0,0.1);
+    }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+
+    .c-14 { background: var(--v14-bg); color: #7f1d1d; border-color: #fca5a5; }
+    .c-6  { background: var(--v6-bg); color: #7c2d12; border-color: #fdba74; }
+    .c-5  { background: var(--v5-bg); color: #713f12; border-color: #fde047; }
+    .c-33 { background: var(--v33-bg); color: #1e3a8a; border-color: #93c5fd; }
+    .c-gnd{ background: var(--gnd); color: #f8fafc; border-color: #0f172a; }
+    .c-sig{ background: var(--sig-bg); color: #14532d; border-color: #86efac; }
+    .c-bus{ background: var(--bus-bg); color: #4c1d95; border-color: #c4b5fd; }
+    .c-ban{
+      background: repeating-linear-gradient(45deg, #fee2e2, #fee2e2 5px, #fecaca 5px, #fecaca 10px);
+      color: #7f1d1d;
+      border-color: #ef4444;
+    }
+    .c-nc { background: #f1f5f9; color: #64748b; border-color: #cbd5e1; }
+
+    section.card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px 16px;
+      margin-bottom: 14px;
+      box-shadow: 0 1px 4px rgba(15, 23, 42, 0.05);
+      break-inside: avoid;
+    }
+
+    section.card h2 {
+      margin: 0 0 10px 0;
+      font-size: 15.5px;
+      color: #0f172a;
+      border-bottom: 2px solid #e2e8f0;
+      padding-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    section.card h2 span.badge {
+      font-size: 11px;
+      background: #e0e7ff;
+      color: #3730a3;
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    .svg-wrap {
+      width: 100%;
+      overflow-x: auto;
+      background: #ffffff;
+      border: 1px solid #e2e8f0;
+      border-radius: 8px;
+      padding: 6px;
+    }
+    svg.diagram {
+      width: 100%;
+      height: auto;
+      display: block;
+      min-width: 960px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .grid-3 {
+      display: grid;
+      grid-template-columns: 1.15fr 0.95fr 0.9fr;
+      gap: 14px;
+    }
+
+    /* Visual ESP32-S3 DevKitC-1 board */
+    .board-box {
+      display: grid;
+      grid-template-columns: 1fr 110px 1fr;
+      gap: 4px;
+      align-items: stretch;
+      font-size: 11.5px;
+    }
+    .pin-col {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .pin-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 3px 7px;
+      border-radius: 5px;
+      border: 1px solid #e2e8f0;
+      min-height: 24px;
+    }
+    .pin-row.left { flex-direction: row-reverse; text-align: right; }
+    .pin-num {
+      font-family: Consolas, monospace;
+      font-size: 10.5px;
+      color: #475569;
+      min-width: 34px;
+      text-align: center;
+    }
+    .pin-gpio {
+      font-family: Consolas, monospace;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 4px;
+      font-size: 11px;
+      white-space: nowrap;
+    }
+    .pin-desc {
+      flex: 1;
+      font-size: 11px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .pcb-body {
+      background: linear-gradient(180deg, #1e293b 0%, #0f172a 100%);
+      border-radius: 10px;
+      color: #e2e8f0;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 6px;
+      text-align: center;
+      border: 2px solid #334155;
+    }
+    .pcb-shield {
+      background: #94a3b8;
+      color: #0f172a;
+      border-radius: 6px;
+      padding: 14px 6px;
+      font-weight: 700;
+      font-size: 11px;
+      width: 88%;
+      border: 2px solid #cbd5e1;
+    }
+    .usb-ports {
+      display: flex;
+      gap: 6px;
+      width: 100%;
+      justify-content: center;
+    }
+    .usb-port {
+      font-size: 9.5px;
+      font-weight: 700;
+      padding: 4px 5px;
+      border-radius: 4px;
+      width: 44px;
+    }
+    .usb-ok { background: #16a34a; color: #ffffff; }
+    .usb-tape { background: #dc2626; color: #ffffff; border: 1px dashed #fef08a; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.8px;
+    }
+    th, td {
+      border: 1px solid #cbd5e1;
+      padding: 5px 7px;
+      text-align: left;
+      vertical-align: top;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 700;
+      color: #0f172a;
+    }
+    tr:nth-child(even) td { background: #f8fafc; }
+    code {
+      font-family: Consolas, "Courier New", monospace;
+      background: #f1f5f9;
+      padding: 1px 4px;
+      border-radius: 4px;
+      font-size: 11px;
+      color: #0f172a;
+    }
+
+    .warn-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 10px;
+    }
+    .warn-box {
+      border-radius: 8px;
+      padding: 10px 12px;
+      border: 1.5px solid;
+      font-size: 12px;
+    }
+    .warn-red { background: #fef2f2; border-color: #ef4444; color: #7f1d1d; }
+    .warn-amber { background: #fffbeb; border-color: #f59e0b; color: #78350f; }
+    .warn-blue { background: #eff6ff; border-color: #3b82f6; color: #1e3a8a; }
+    .warn-box h3 { margin: 0 0 6px 0; font-size: 13px; }
+    .warn-box ul { margin: 0; padding-left: 17px; }
+    .warn-box li { margin-bottom: 4px; }
+
+    .page-break { break-before: page; }
+
+    @media (max-width: 1100px) {
+      .grid-2, .grid-3, .warn-grid { grid-template-columns: 1fr; }
+    }
+
+    @media print {
+      @page {
+        size: A4 landscape;
+        margin: 7mm;
+      }
+      body {
+        background: #ffffff;
+        padding: 0;
+        font-size: 10.5px;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      .no-print { display: none !important; }
+      header.topbar { padding: 10px 14px; margin-bottom: 8px; box-shadow: none; }
+      section.card {
+        box-shadow: none;
+        margin-bottom: 8px;
+        padding: 10px 12px;
+        break-inside: avoid;
+      }
+      svg.diagram { min-width: 0; }
+      .grid-2 { grid-template-columns: 1fr 1fr; gap: 10px; }
+      .grid-3 { grid-template-columns: 1.15fr 0.95fr 0.9fr; gap: 8px; }
+      .warn-grid { grid-template-columns: repeat(3, 1fr); gap: 8px; }
+      table { font-size: 10px; }
+      th, td { padding: 3px 5px; }
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header class="topbar">
+    <div>
+      <h1>SƠ ĐỒ NỐI DÂY &amp; PINOUT HOÀN CHỈNH — ROBOT HARVESTER</h1>
+      <p>Hệ thống 2 lớp: Raspberry Pi 4B 4GB (A4) &harr; ESP32-S3-DevKitC-1 N8R2 (1.03) | Đã chốt 100% (31 linh kiện BOM — 3x KW12-3 &amp; 1x MG996R)</p>
+    </div>
+    <button class="btn-print no-print" onclick="window.print()">In sơ đồ (A4 / A3 Ngang)</button>
+  </header>
+
+  <div class="legend">
+    <span class="legend-title">MÃ MÀU ĐIỆN ÁP &amp; TÍN HIỆU:</span>
+    <span class="pill c-14"><span class="dot" style="background:#dc2626"></span> 14.8V Động lực (Nhánh 1)</span>
+    <span class="pill c-6"><span class="dot" style="background:#ea580c"></span> 6.00V Servo (Nhánh 2)</span>
+    <span class="pill c-5"><span class="dot" style="background:#ca8a04"></span> 5.00V Logic / Pi (Nhánh 3)</span>
+    <span class="pill c-33"><span class="dot" style="background:#2563eb"></span> 3.3V Logic / Cảm biến</span>
+    <span class="pill c-gnd"><span class="dot" style="background:#f8fafc"></span> GND (Star Ground 0V)</span>
+    <span class="pill c-sig"><span class="dot" style="background:#16a34a"></span> PWM / STEP-DIR / PCNT / GPIO</span>
+    <span class="pill c-bus"><span class="dot" style="background:#7c3aed"></span> Bus UART / I2C Wire</span>
+    <span class="pill c-ban">CẤM (PSRAM GPIO35-37 / Strapping)</span>
+  </div>
+
+  <!-- SƠ ĐỒ KHỐI SVG TỔNG QUAN -->
+  <section class="card">
+    <h2>1. Sơ đồ Khối Nối dây Tổng quan (Power Tree 3 Nhánh + Star Ground + Tín hiệu) <span class="badge">Vector sắc nét</span></h2>
+    <div class="svg-wrap">
+      <svg class="diagram" viewBox="0 0 1400 840" xmlns="http://www.w3.org/2000/svg" font-family="Segoe UI, Arial, sans-serif">
+        <defs>
+          <marker id="arr-red" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="#dc2626"/></marker>
+          <marker id="arr-org" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="#ea580c"/></marker>
+          <marker id="arr-yel" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="#ca8a04"/></marker>
+          <marker id="arr-blu" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="#2563eb"/></marker>
+          <marker id="arr-grn" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="#16a34a"/></marker>
+          <marker id="arr-pur" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,1 L7,4 L0,7 Z" fill="#7c3aed"/></marker>
+        </defs>
+
+        <!-- Nền phân vùng 5 khối điện -->
+        <rect x="10" y="10" width="380" height="820" rx="10" fill="#fff1f2" stroke="#fda4af" stroke-width="1.5"/>
+        <text x="24" y="32" font-size="13" font-weight="700" fill="#9f1239">KHỐI 1: NGUỒN 3 NHÁNH &amp; STAR GROUND</text>
+
+        <rect x="410" y="10" width="540" height="235" rx="10" fill="#f5f3ff" stroke="#c4b5fd" stroke-width="1.5"/>
+        <text x="424" y="32" font-size="13" font-weight="700" fill="#5b21b6">KHỐI 2: THỊ GIÁC MÁY &amp; RASPBERRY PI 4B (A4)</text>
+
+        <rect x="410" y="260" width="540" height="570" rx="10" fill="#eff6ff" stroke="#93c5fd" stroke-width="1.5"/>
+        <text x="424" y="282" font-size="13" font-weight="700" fill="#1e40af">KHỐI 5: MCU ESP32-S3 N8R2, BUS I2C WIRE &amp; 3x KW12-3</text>
+
+        <rect x="970" y="10" width="420" height="260" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+        <text x="984" y="32" font-size="13" font-weight="700" fill="#166534">KHỐI 3: DI CHUYỂN BÁM RAY (2 BÁNH SAU)</text>
+
+        <rect x="970" y="285" width="420" height="545" rx="10" fill="#fff7ed" stroke="#fdba74" stroke-width="1.5"/>
+        <text x="984" y="307" font-size="13" font-weight="700" fill="#9a3412">KHỐI 4: CÁNH TAY MK2 (3x NEMA17) &amp; 1x SERVO</text>
+
+        <!-- KHỐI 1 NODES -->
+        <rect x="30" y="50" width="210" height="62" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2"/>
+        <text x="135" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#7f1d1d">1.17 Pack Pin 4S 14.8V 10C</text>
+        <text x="135" y="90" text-anchor="middle" font-size="10.5" fill="#991b1b">BMS 40A + 1.18 Sạc 16.8V (XT60E-F)</text>
+
+        <rect x="30" y="138" width="210" height="48" rx="8" fill="#fecaca" stroke="#b91c1c" stroke-width="2"/>
+        <text x="135" y="159" text-anchor="middle" font-size="12" font-weight="700" fill="#7f1d1d">1.16 E-Stop LAY37-02ZS 2NC</text>
+        <text x="135" y="175" text-anchor="middle" font-size="10.5" fill="#991b1b">Ngắt cứng +14.8V (NC1 Nhánh 1, NC2 Nhánh 2+3)</text>
+
+        <rect x="30" y="212" width="335" height="66" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="2.5"/>
+        <text x="197" y="233" text-anchor="middle" font-size="12.5" font-weight="700" fill="#7f1d1d">THANH CÁI +14.8V (NHÁNH 1 ĐỘNG LỰC)</text>
+        <text x="197" y="250" text-anchor="middle" font-size="10.5" fill="#991b1b">Cấp 2x IBT-2, VMOT 3x DRV8825, XL4016E1, WH-468</text>
+        <text x="197" y="266" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">[Chừa domino: 2x 2200uF 35V + TVS 1.5KE22CA + 1kR 2W]</text>
+
+        <rect x="30" y="320" width="335" height="66" rx="8" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/>
+        <text x="197" y="341" text-anchor="middle" font-size="12" font-weight="700" fill="#7c2d12">1.20 Buck XL4016E1 8A (NHÁNH 2 SERVO)</text>
+        <text x="197" y="358" text-anchor="middle" font-size="10.5" fill="#9a3412">Vào 14.8V &rarr; Chỉnh ĐÚNG 6.00V (Khóa keo vít)</text>
+        <text x="197" y="374" text-anchor="middle" font-size="10" font-weight="700" fill="#c2410c">[Chừa chỗ: 1x 2200uF 25V + 104 sát MG996R kẹp]</text>
+
+        <rect x="30" y="430" width="335" height="72" rx="8" fill="#fef9c3" stroke="#ca8a04" stroke-width="2"/>
+        <text x="197" y="451" text-anchor="middle" font-size="12" font-weight="700" fill="#713f12">1.21 Ổn áp WH-468 5V 5A (NHÁNH 3 LOGIC)</text>
+        <text x="197" y="468" text-anchor="middle" font-size="10.5" fill="#854d0e">Ra CỐ ĐỊNH 5.00V 5A (Không biến trở)</text>
+        <text x="197" y="485" text-anchor="middle" font-size="10" font-weight="700" fill="#a16207">[Chừa chỗ: 1x 470-1000uF 16V + 104 sát Pi &amp; ESP32]</text>
+
+        <rect x="30" y="545" width="335" height="84" rx="8" fill="#1e293b" stroke="#0f172a" stroke-width="2"/>
+        <text x="197" y="571" text-anchor="middle" font-size="13" font-weight="700" fill="#f8fafc">STAR GROUND (ĐIỂM MASS CHUNG 0V)</text>
+        <text x="197" y="591" text-anchor="middle" font-size="10.5" fill="#cbd5e1">Quy về 1 điểm gần cực (-) Pin 4S tránh ground bounce</text>
+        <text x="197" y="609" text-anchor="middle" font-size="10.5" fill="#94a3b8">Quy về 1 điểm duy nhất cho 14.8V / 6V / 5V / 3.3V / KW12-3</text>
+
+        <rect x="30" y="655" width="335" height="150" rx="8" fill="#fffbeb" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="5,3"/>
+        <text x="197" y="677" text-anchor="middle" font-size="11.5" font-weight="700" fill="#92400e">BẮT BUỘC KIỂM TRA VOM &amp; CẮM ZIN (0 TRỞ RỜI)</text>
+        <text x="44" y="698" font-size="10.5" fill="#78350f">&bull; Bỏ cầu chì 1.19 &rarr; Đo VOM chống chạm chập trước khi cắm XT60.</text>
+        <text x="44" y="717" font-size="10.5" fill="#78350f">&bull; 3x DRV8825 cắm zin đế 1.07 (KHÔNG cắt mạch đồng RST-SLP).</text>
+        <text x="44" y="736" font-size="10.5" fill="#78350f">&bull; Cắm ĐÚNG CHIỀU DRV8825: vít Vref nằm phía chân EN!</text>
+        <text x="44" y="755" font-size="10.5" fill="#78350f">&bull; Chỉnh Vref không tải 0.35-0.45V trước khi cắm motor NEMA 17.</text>
+        <text x="44" y="774" font-size="10.5" fill="#78350f">&bull; 0 hàn trở rời: cắm thẳng UART1, STEP_EN, IBT-2, Enc 3.3V.</text>
+        <text x="44" y="793" font-size="10.5" fill="#78350f">&bull; Rút giắc UART1 khỏi RPi 4 trước khi cắm USB nạp ESP32.</text>
+
+        <!-- ĐƯỜNG NGUỒN KHỐI 1 -->
+        <line x1="135" y1="112" x2="135" y2="136" stroke="#dc2626" stroke-width="3.5" marker-end="url(#arr-red)"/>
+        <line x1="135" y1="186" x2="135" y2="210" stroke="#dc2626" stroke-width="3.5" marker-end="url(#arr-red)"/>
+        <line x1="197" y1="278" x2="197" y2="318" stroke="#dc2626" stroke-width="3" marker-end="url(#arr-red)"/>
+        <path d="M 340 278 L 340 302 L 380 302 L 380 466 L 367 466" fill="none" stroke="#dc2626" stroke-width="3" marker-end="url(#arr-red)"/>
+        <path d="M 240 81 L 285 81 L 285 198 L 395 198 L 395 587 L 367 587" fill="none" stroke="#1e293b" stroke-width="2.5" stroke-dasharray="6,3"/>
+
+        <!-- KHỐI 2: RPi 4B -->
+        <rect x="615" y="48" width="315" height="92" rx="8" fill="#ede9fe" stroke="#7c3aed" stroke-width="2"/>
+        <text x="772" y="70" text-anchor="middle" font-size="12.5" font-weight="700" fill="#4c1d95">A4 Raspberry Pi 4B 4GB + A5 MicroSD 32GB</text>
+        <text x="772" y="88" text-anchor="middle" font-size="10.5" fill="#5b21b6">OS Trixie 64-bit | USB-C PWR IN (AWG18-20 &le;30cm)</text>
+        <text x="772" y="106" text-anchor="middle" font-size="10.5" fill="#5b21b6">J8 UART: Pin 6 GND | Pin 8 TXD0 (14) | Pin 10 RXD0 (15)</text>
+        <text x="772" y="124" text-anchor="middle" font-size="10" fill="#6d28d9">Boot auto 2 Cam + Read-Only Stream + Gửi health UART1 &rarr; Web</text>
+
+        <rect x="430" y="48" width="160" height="54" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+        <text x="510" y="68" text-anchor="middle" font-size="11" font-weight="700" fill="#4c1d95">A1 Logitech C930e</text>
+        <text x="510" y="84" text-anchor="middle" font-size="10" fill="#5b21b6">USB 2.0 (Đen) + 2x Ferrite</text>
+
+        <rect x="430" y="114" width="160" height="54" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/>
+        <text x="510" y="134" text-anchor="middle" font-size="11" font-weight="700" fill="#4c1d95">1.10a Cam OV5647</text>
+        <text x="510" y="150" text-anchor="middle" font-size="10" fill="#5b21b6">CSI-2 (Đồng quay HDMI1)</text>
+
+        <rect x="430" y="180" width="235" height="50" rx="7" fill="#fef9c3" stroke="#ca8a04" stroke-width="1.8"/>
+        <text x="547" y="201" text-anchor="middle" font-size="11" font-weight="700" fill="#713f12">A4 2x Quạt 5V + 1.10b 20 LED 5V</text>
+        <text x="547" y="218" text-anchor="middle" font-size="10" fill="#854d0e">Đấu thẳng WH-468 5V (Tách khỏi Pi!)</text>
+
+        <line x1="590" y1="75" x2="613" y2="75" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr-pur)"/>
+        <line x1="590" y1="128" x2="613" y2="128" stroke="#7c3aed" stroke-width="2" marker-end="url(#arr-pur)"/>
+
+        <!-- Đường 5V từ WH-468 tới RPi 4, Quạt/LED, ESP32 -->
+        <path d="M 365 450 L 395 450 L 395 92 L 613 92" fill="none" stroke="#ca8a04" stroke-width="2.5" marker-end="url(#arr-yel)"/>
+        <path d="M 395 205 L 428 205" fill="none" stroke="#ca8a04" stroke-width="2.5" marker-end="url(#arr-yel)"/>
+
+        <!-- KHỐI 5: ESP32-S3 & SENSORS -->
+        <rect x="520" y="300" width="320" height="175" rx="9" fill="#dbeafe" stroke="#2563eb" stroke-width="2.5"/>
+        <text x="680" y="324" text-anchor="middle" font-size="13.5" font-weight="700" fill="#1e3a8a">1.03 ESP32-S3-DevKitC-1 N8R2</text>
+        <text x="680" y="344" text-anchor="middle" font-size="10.5" fill="#1e40af">5V_IN (J1-21) từ WH-468 &rarr; LDO 3.3V (J1-1/2)</text>
+        <text x="680" y="364" text-anchor="middle" font-size="10.5" fill="#1e40af">UART1: GPIO17 TX / GPIO18 RX (cắm thẳng) &harr; RPi 4</text>
+        <text x="680" y="384" text-anchor="middle" font-size="10.5" fill="#1e40af">Stepper DRV8825: STEP/DIR (GPIO38-42,47) + EN (48)</text>
+        <text x="680" y="404" text-anchor="middle" font-size="10.5" fill="#1e40af">Wire (100kHz): GPIO8/9 | Limit KW12-3: GPIO1/2/19</text>
+        <text x="680" y="424" text-anchor="middle" font-size="10.5" fill="#1e40af">PWM IBT: GPIO4-7 | PCNT: GPIO10-13 | Servo: GPIO14</text>
+        <text x="680" y="444" text-anchor="middle" font-size="10.5" font-weight="700" fill="#991b1b">CẤM: GPIO35-37 | TRỐNG: GPIO3,15,16,20,21, 43-46</text>
+        <text x="680" y="462" text-anchor="middle" font-size="10" fill="#dc2626">Dán băng keo bịt cổng USB OTG (GPIO19 LIMIT_ELBW)</text>
+
+        <!-- UART1 RPi <-> ESP32 -->
+        <line x1="772" y1="140" x2="772" y2="298" stroke="#7c3aed" stroke-width="2.5" stroke-dasharray="6,3" marker-end="url(#arr-pur)"/>
+        <rect x="782" y="182" width="155" height="44" rx="5" fill="#ffffff" stroke="#7c3aed"/>
+        <text x="859" y="200" text-anchor="middle" font-size="10" font-weight="700" fill="#4c1d95">UART1 Cứng (3.3V)</text>
+        <text x="859" y="216" text-anchor="middle" font-size="9.5" fill="#5b21b6">JST-XH 4P (Cắm thẳng)</text>
+
+        <!-- 5V vào ESP32 -->
+        <path d="M 365 466 L 402 466 L 402 340 L 518 340" fill="none" stroke="#ca8a04" stroke-width="2.5" marker-end="url(#arr-yel)"/>
+
+        <!-- GPIO trực tiếp: LA16-11 Start -->
+        <rect x="426" y="495" width="509" height="62" rx="7" fill="#dcfce7" stroke="#16a34a" stroke-width="1.6"/>
+        <text x="680" y="516" text-anchor="middle" font-size="11" font-weight="700" fill="#14532d">1.15 Nút Start LA16-11 (24/36 GPIO sạch)</text>
+        <text x="680" y="534" text-anchor="middle" font-size="10" fill="#166534">LA16-11 (NO-GND) &rarr; GPIO0 (INPUT_PULLUP) | Cutoff trận: 230s</text>
+        <text x="680" y="549" text-anchor="middle" font-size="10" fill="#166534">Dự phòng (NC): GPIO3, GPIO15, GPIO16, GPIO20, GPIO21</text>
+
+        <line x1="680" y1="475" x2="680" y2="493" stroke="#16a34a" stroke-width="2" stroke-dasharray="4,2"/>
+
+        <!-- Bus I2C Wire & 3x KW12-3 Limit Switches -->
+        <rect x="426" y="580" width="235" height="96" rx="7" fill="#ffffff" stroke="#7c3aed" stroke-width="2"/>
+        <text x="543" y="600" text-anchor="middle" font-size="11.5" font-weight="700" fill="#5b21b6">Bus Wire (I2C0 100kHz | GPIO8/9)</text>
+        <text x="438" y="625" font-size="10.5" fill="#0f172a">&bull; A7 MPU6050 GY-521 (0x68)</text>
+        <text x="438" y="643" font-size="9.5" fill="#a16207">  Cấp VCC = 5.00V WH-468 (LDO nội 3.3V)</text>
+        <text x="438" y="661" font-size="9.5" fill="#64748b">  Dây xoắn ~30–35cm (xa IBT-2)</text>
+
+        <rect x="695" y="580" width="240" height="96" rx="7" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+        <text x="815" y="600" text-anchor="middle" font-size="11.5" font-weight="700" fill="#14532d">1.09 3x Công tắc KW12-3</text>
+        <text x="815" y="622" text-anchor="middle" font-size="10" fill="#166534">Đấu NC &rarr; GND (INPUT_PULLUP)</text>
+        <text x="815" y="641" text-anchor="middle" font-size="9.8" fill="#166534">GPIO1 (Đế) | GPIO2 (Vai) | GPIO19 (Khuỷu)</text>
+        <text x="815" y="660" text-anchor="middle" font-size="9.5" fill="#15803d">Homing tự động &lt;8s &amp; phát hiện hở dây</text>
+
+        <rect x="426" y="692" width="509" height="122" rx="7" fill="#f8fafc" stroke="#64748b" stroke-width="1.5"/>
+        <text x="680" y="711" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">CHU TRÌNH HOMING 3x KW12-3 (THAY THẾ HOÀN TOÀN AS5600 / TCA9548A)</text>
+        <rect x="438" y="722" width="240" height="80" rx="6" fill="#dcfce7" stroke="#16a34a"/>
+        <text x="558" y="741" text-anchor="middle" font-size="10.5" font-weight="700" fill="#14532d">Thứ tự an toàn (5–8s)</text>
+        <text x="558" y="758" text-anchor="middle" font-size="9.8" fill="#166534">1. Khuỷu (-110°) &rarr; 2. Vai (+135°)</text>
+        <text x="558" y="774" text-anchor="middle" font-size="9.5" fill="#166534">3. Đế (-180°) &rarr; Chạm kép + lùi 3°</text>
+        <text x="558" y="790" text-anchor="middle" font-size="9.5" fill="#166534">&rarr; Gập tay SAFE_FOLD</text>
+
+        <rect x="692" y="722" width="230" height="80" rx="6" fill="#f1f5f9" stroke="#94a3b8" stroke-width="1.5" stroke-dasharray="4,3"/>
+        <text x="807" y="741" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569">Đơn giản &amp; Chống nhiễu</text>
+        <text x="807" y="758" text-anchor="middle" font-size="9.8" fill="#64748b">Chỉ còn 1 bus I2C Wire (MPU6050)</text>
+        <text x="807" y="774" text-anchor="middle" font-size="9.5" fill="#64748b">Chân ESP32: 24/36 GPIO sạch</text>
+        <text x="807" y="790" text-anchor="middle" font-size="9.5" fill="#64748b">Hiển thị trạng thái qua Web UI</text>
+
+        <line x1="670" y1="475" x2="670" y2="578" stroke="#7c3aed" stroke-width="2" stroke-dasharray="4,2"/>
+        <line x1="720" y1="475" x2="720" y2="578" stroke="#16a34a" stroke-width="2" stroke-dasharray="4,2"/>
+        <line x1="815" y1="676" x2="815" y2="690" stroke="#16a34a" stroke-width="2"/>
+
+        <!-- KHỐI 3: DI CHUYỂN -->
+        <rect x="990" y="50" width="205" height="92" rx="8" fill="#dcfce7" stroke="#16a34a" stroke-width="2"/>
+        <text x="1092" y="72" text-anchor="middle" font-size="12" font-weight="700" fill="#14532d">A3 2x Cầu H IBT-2</text>
+        <text x="1092" y="90" text-anchor="middle" font-size="10" fill="#166534">B+/B-: 14.8V | VCC/R_EN/L_EN: 3.3V</text>
+        <text x="1092" y="108" text-anchor="middle" font-size="10" fill="#166534">Trái: GPIO4/5 | Phải: GPIO6/7</text>
+        <text x="1092" y="126" text-anchor="middle" font-size="10" font-weight="700" fill="#b91c1c">KHÓA CỨNG PWM &le; 80%</text>
+
+        <rect x="1220" y="50" width="155" height="92" rx="8" fill="#ffffff" stroke="#16a34a" stroke-width="1.8"/>
+        <text x="1297" y="74" text-anchor="middle" font-size="11.5" font-weight="700" fill="#14532d">A2 2x JGB37-520</text>
+        <text x="1297" y="94" text-anchor="middle" font-size="10" fill="#166534">Động cơ 12V (2 bánh sau)</text>
+        <text x="1297" y="114" text-anchor="middle" font-size="10" fill="#1e40af">Encoder Hall cấp 3.3V</text>
+        <text x="1297" y="130" text-anchor="middle" font-size="9.5" fill="#dc2626">(Nếu 5V: chia áp 1k/2k)</text>
+
+        <rect x="990" y="168" width="385" height="84" rx="7" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5"/>
+        <text x="1182" y="190" text-anchor="middle" font-size="11.5" font-weight="700" fill="#1e3a8a">Hồi tiếp Encoder về PCNT ESP32-S3 (3.3V)</text>
+        <text x="1182" y="210" text-anchor="middle" font-size="10.5" fill="#1e40af">Encoder Trái A/B &rarr; GPIO10 / GPIO11 (PCNT Unit 0)</text>
+        <text x="1182" y="230" text-anchor="middle" font-size="10.5" fill="#1e40af">Encoder Phải A/B &rarr; GPIO12 / GPIO13 (PCNT Unit 1)</text>
+
+        <line x1="1195" y1="96" x2="1218" y2="96" stroke="#dc2626" stroke-width="3" marker-end="url(#arr-red)"/>
+        <line x1="1297" y1="142" x2="1297" y2="166" stroke="#2563eb" stroke-width="2" marker-end="url(#arr-blu)"/>
+        <path d="M 840 365 L 960 365 L 960 110 L 988 110" fill="none" stroke="#16a34a" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-grn)"/>
+        <path d="M 990 212 L 948 212 L 948 395 L 842 395" fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-blu)"/>
+
+        <!-- KHỐI 4: CÁNH TAY & SERVO -->
+        <rect x="990" y="325" width="385" height="145" rx="8" fill="#ffffff" stroke="#ea580c" stroke-width="2"/>
+        <text x="1182" y="347" text-anchor="middle" font-size="12" font-weight="700" fill="#9a3412">1.07 3x Đế Driver + 1.06 3x StepStick DRV8825</text>
+        <text x="1182" y="366" text-anchor="middle" font-size="10" fill="#7c2d12">VMOT: 14.8V (Chịu 45V!) | VCC: 3.3V | EN chung: GPIO48</text>
+        <text x="1182" y="384" text-anchor="middle" font-size="10" fill="#0f172a">DIP: OFF/OFF/ON = 1/16 step (hoặc ON/ON/ON = 1/32)</text>
+        <text x="1182" y="404" text-anchor="middle" font-size="10" fill="#0f172a">Đế xoay (GPIO42/41): Vref 0.35-0.40V | Vai (GPIO40/39): 0.40-0.45V</text>
+        <text x="1182" y="422" text-anchor="middle" font-size="10" fill="#0f172a">Khuỷu (GPIO47/38): Vref 0.40-0.45V | 0 cắt mạch · 0 trở rời</text>
+        <text x="1182" y="444" text-anchor="middle" font-size="10.5" font-weight="700" fill="#dc2626">CẮM ZIN KHÔNG CẮT RST-SLP! CHÚ Ý VÍT Vref PHÍA CHÂN EN!</text>
+
+        <rect x="990" y="492" width="385" height="105" rx="8" fill="#fee2e2" stroke="#dc2626" stroke-width="1.8"/>
+        <text x="1182" y="514" text-anchor="middle" font-size="12" font-weight="700" fill="#7f1d1d">3x Động cơ Bước NEMA 17 (Cánh tay MK2)</text>
+        <text x="1182" y="535" text-anchor="middle" font-size="10.5" fill="#991b1b">&bull; 1.05 Đế xoay: 17HS4401-22B (Đai GT2 1:3) &larr; DRV8825 #0</text>
+        <text x="1182" y="555" text-anchor="middle" font-size="10.5" fill="#991b1b">&bull; 1.04a Khớp Vai: 42HS4013A4-XG14 (Hộp số 1:14) &larr; DRV8825 #1</text>
+        <text x="1182" y="575" text-anchor="middle" font-size="10.5" fill="#991b1b">&bull; 1.04b Khớp Khuỷu: 42HS4013A4-XG14 (Hộp số 1:14) &larr; DRV8825 #2</text>
+
+        <line x1="1182" y1="470" x2="1182" y2="490" stroke="#dc2626" stroke-width="3" marker-end="url(#arr-red)"/>
+        <path d="M 840 420 L 988 420" fill="none" stroke="#16a34a" stroke-width="2.2" stroke-dasharray="5,3" marker-end="url(#arr-grn)"/>
+
+        <!-- 1x MG996R -->
+        <rect x="990" y="645" width="385" height="125" rx="8" fill="#ffedd5" stroke="#ea580c" stroke-width="2"/>
+        <text x="1182" y="670" text-anchor="middle" font-size="12" font-weight="700" fill="#7c2d12">A6 1x Servo MG996R Kim loại (NGUỒN 6.00V)</text>
+        <text x="1182" y="694" text-anchor="middle" font-size="10.5" fill="#9a3412">&bull; MG996R (Ngàm kẹp C): PWM GPIO14 (50Hz)</text>
+        <text x="1182" y="714" text-anchor="middle" font-size="10" fill="#7c2d12">Tay gắp từng trái từ thùng thả vào ống Ø250 mm (bỏ cửa xả)</text>
+        <text x="1182" y="736" text-anchor="middle" font-size="10.5" font-weight="700" fill="#c2410c">Cấp ĐÚNG 6.00V từ XL4016E1 (Tuyệt đối không 7.4V!)</text>
+        <text x="1182" y="754" text-anchor="middle" font-size="10" fill="#7c2d12">Dòng đỉnh khi siết kẹp: 2.0-2.5A (dư tải)</text>
+
+        <!-- Dây 6.00V từ XL4016E1 qua MG996R -->
+        <path d="M 365 353 L 392 353 L 392 830 L 1182 830 L 1182 772" fill="none" stroke="#ea580c" stroke-width="3" marker-end="url(#arr-org)"/>
+        <!-- Dây PWM Servo từ ESP32 -->
+        <path d="M 840 450 L 955 450 L 955 700 L 988 700" fill="none" stroke="#16a34a" stroke-width="2" stroke-dasharray="5,3" marker-end="url(#arr-grn)"/>
+        <!-- Dây 14.8V lên IBT-2 & DRV8825 -->
+        <path d="M 365 245 L 402 245 L 402 252 L 962 252 L 962 80 L 988 80" fill="none" stroke="#dc2626" stroke-width="3" marker-end="url(#arr-red)"/>
+        <path d="M 962 252 L 962 340 L 988 340" fill="none" stroke="#dc2626" stroke-width="3" marker-end="url(#arr-red)"/>
+      </svg>
+    </div>
+  </section>
+
+  <!-- SƠ ĐỒ CHÂN TRỰC QUAN ESP32-S3 N8R2 & BẢNG RPI 4B -->
+  <div class="grid-2">
+    <section class="card">
+      <h2>2. Sơ đồ Chân Trực quan `ESP32-S3-DevKitC-1 N8R2` (44 Chân) <span class="badge">24/36 GPIO dùng (0 trở rời)</span></h2>
+      <div class="board-box">
+        <!-- HEADER J1 TRÁI -->
+        <div class="pin-col">
+          <div class="pin-row left"><span class="pin-num">J1-1</span><span class="pin-gpio c-33">3V3</span><span class="pin-desc">Rail 3.3V (IBT/Đế/Cảm biến)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-2</span><span class="pin-gpio c-33">3V3</span><span class="pin-desc">Rail 3.3V (Chia tải)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-3</span><span class="pin-gpio c-nc">RST</span><span class="pin-desc">CHIP_PU (Không nối ngoài)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-4</span><span class="pin-gpio c-sig">GPIO4</span><span class="pin-desc">L_RPWM (IBT-2 Trái &le;80%)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-5</span><span class="pin-gpio c-sig">GPIO5</span><span class="pin-desc">L_LPWM (IBT-2 Trái &le;80%)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-6</span><span class="pin-gpio c-sig">GPIO6</span><span class="pin-desc">R_RPWM (IBT-2 Phải &le;80%)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-7</span><span class="pin-gpio c-sig">GPIO7</span><span class="pin-desc">R_LPWM (IBT-2 Phải &le;80%)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-8</span><span class="pin-gpio c-nc">GPIO15</span><span class="pin-desc">DỰ PHÒNG (NC - Bỏ UART2)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-9</span><span class="pin-gpio c-nc">GPIO16</span><span class="pin-desc">DỰ PHÒNG (NC - Bỏ UART2)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-10</span><span class="pin-gpio c-bus">GPIO17</span><span class="pin-desc">RPI_UART_TX (Cắm thẳng Pin10)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-11</span><span class="pin-gpio c-bus">GPIO18</span><span class="pin-desc">RPI_UART_RX (Cắm thẳng Pin8)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-12</span><span class="pin-gpio c-bus">GPIO8</span><span class="pin-desc">I2C0_SDA (Wire 100kHz)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-13</span><span class="pin-gpio c-nc">GPIO3</span><span class="pin-desc">DỰ PHÒNG (NC - Bỏ MTS-102)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-14</span><span class="pin-gpio c-ban">GPIO46</span><span class="pin-desc">BỎ TRỐNG (Strapping Boot)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-15</span><span class="pin-gpio c-bus">GPIO9</span><span class="pin-desc">I2C0_SCL (Wire 100kHz)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-16</span><span class="pin-gpio c-sig">GPIO10</span><span class="pin-desc">ENC_L_A (PCNT0 3.3V)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-17</span><span class="pin-gpio c-sig">GPIO11</span><span class="pin-desc">ENC_L_B (PCNT0 3.3V)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-18</span><span class="pin-gpio c-sig">GPIO12</span><span class="pin-desc">ENC_R_A (PCNT1 3.3V)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-19</span><span class="pin-gpio c-sig">GPIO13</span><span class="pin-desc">ENC_R_B (PCNT1 3.3V)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-20</span><span class="pin-gpio c-sig">GPIO14</span><span class="pin-desc">SERVO_GRIP (1x MG996R)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-21</span><span class="pin-gpio c-5">5V</span><span class="pin-desc">5V_IN (Từ WH-468 5V 5A)</span></div>
+          <div class="pin-row left"><span class="pin-num">J1-22</span><span class="pin-gpio c-gnd">GND</span><span class="pin-desc">Star Ground 0V</span></div>
+        </div>
+
+        <!-- THÂN PCB -->
+        <div class="pcb-body">
+          <div class="pcb-shield">ESP32-S3<br/>WROOM-1<br/>N8R2<br/><small>8MB Flash<br/>2MB PSRAM</small></div>
+          <div style="font-size:10px; color:#94a3b8; line-height:1.35;">
+            <strong>J1 (Trái) &larr;|&rarr; J3 (Phải)</strong><br/><br/>
+            Dự phòng: <code>GPIO3,15,16,20,21</code><br/>
+            Trống: <code>GPIO43/44</code> (UART0)<br/>
+            Trống: <code>GPIO45/46</code> (Strap)<br/>
+            CẤM: <code>GPIO35/36/37</code><br/><br/>
+            <span style="color:#fde047;">24 GPIO sạch<br/>0 cắt mạch · 0 trở!</span>
+          </div>
+          <div class="usb-ports">
+            <div class="usb-port usb-ok">UART<br/>(OK)</div>
+            <div class="usb-port usb-tape">USB<br/>(BỊT)</div>
+          </div>
+        </div>
+
+        <!-- HEADER J3 PHẢI -->
+        <div class="pin-col">
+          <div class="pin-row"><span class="pin-num">J3-1</span><span class="pin-gpio c-gnd">GND</span><span class="pin-desc">Star Ground 0V</span></div>
+          <div class="pin-row"><span class="pin-num">J3-2</span><span class="pin-gpio c-nc">GPIO43</span><span class="pin-desc">U0TXD (Giữ nạp/debug USB)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-3</span><span class="pin-gpio c-nc">GPIO44</span><span class="pin-desc">U0RXD (Giữ nạp/debug USB)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-4</span><span class="pin-gpio c-sig">GPIO1</span><span class="pin-desc">LIMIT_BASE (KW12-3 #0 NC-GND)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-5</span><span class="pin-gpio c-sig">GPIO2</span><span class="pin-desc">LIMIT_SHLD (KW12-3 #1 NC-GND)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-6</span><span class="pin-gpio c-sig">GPIO42</span><span class="pin-desc">BASE_STEP (DRV8825 #0 Đế)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-7</span><span class="pin-gpio c-sig">GPIO41</span><span class="pin-desc">BASE_DIR (DRV8825 #0 Đế)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-8</span><span class="pin-gpio c-sig">GPIO40</span><span class="pin-desc">SHLD_STEP (DRV8825 #1 Vai)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-9</span><span class="pin-gpio c-sig">GPIO39</span><span class="pin-desc">SHLD_DIR (DRV8825 #1 Vai)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-10</span><span class="pin-gpio c-sig">GPIO38</span><span class="pin-desc">ELBW_DIR (DRV8825 #2 Khuỷu)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-11</span><span class="pin-gpio c-ban">GPIO37</span><span class="pin-desc">CẤM TUYỆT ĐỐI (PSRAM)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-12</span><span class="pin-gpio c-ban">GPIO36</span><span class="pin-desc">CẤM TUYỆT ĐỐI (PSRAM)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-13</span><span class="pin-gpio c-ban">GPIO35</span><span class="pin-desc">CẤM TUYỆT ĐỐI (PSRAM)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-14</span><span class="pin-gpio c-sig">GPIO0</span><span class="pin-desc">BTN_START (LA16-11 NO-GND)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-15</span><span class="pin-gpio c-ban">GPIO45</span><span class="pin-desc">BỎ TRỐNG (VDD_SPI 3.3V)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-16</span><span class="pin-gpio c-sig">GPIO48</span><span class="pin-desc">STEP_EN chung (cắm thẳng)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-17</span><span class="pin-gpio c-sig">GPIO47</span><span class="pin-desc">ELBW_STEP (DRV8825 #2 Khuỷu)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-18</span><span class="pin-gpio c-nc">GPIO21</span><span class="pin-desc">DỰ PHÒNG (NC - Bỏ cửa xả)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-19</span><span class="pin-gpio c-nc">GPIO20</span><span class="pin-desc">DỰ PHÒNG (NC - Bỏ TCRT)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-20</span><span class="pin-gpio c-sig">GPIO19</span><span class="pin-desc">LIMIT_ELBW (KW12-3 #2, tắt OTG)</span></div>
+          <div class="pin-row"><span class="pin-num">J3-21</span><span class="pin-gpio c-gnd">GND</span><span class="pin-desc">Star Ground 0V</span></div>
+          <div class="pin-row"><span class="pin-num">J3-22</span><span class="pin-gpio c-gnd">GND</span><span class="pin-desc">Star Ground 0V</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- RASPBERRY PI 4B & BẢNG CẤU HÌNH NHANH -->
+    <div style="display:flex; flex-direction:column; gap:14px;">
+      <section class="card" style="margin-bottom:0;">
+        <h2>3. Cổng kết nối &amp; Header J8 trên `Raspberry Pi 4B (A4)` <span class="badge">/dev/ttyAMA0</span></h2>
+        <table>
+          <thead>
+            <tr><th>Cổng / Chân RPi 4B</th><th>Vị trí / BCM</th><th>Mức áp / Loại</th><th>Đấu nối &amp; Lưu ý thi công</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>J8 — Pin 6</strong></td><td>Hàng chẵn #3</td><td><span class="pill c-gnd">GND 0V</span></td><td>ESP32 <code>GND</code> (dùng đầu cái 1x3P bọc gen co)</td></tr>
+            <tr><td><strong>J8 — Pin 8</strong></td><td><code>GPIO14 (TXD0)</code></td><td><span class="pill c-bus">3.3V PL011</span></td><td>Cắm thẳng &rarr; ESP32 <code>GPIO18 (RX)</code> *(rút khi nạp USB)*</td></tr>
+            <tr><td><strong>J8 — Pin 10</strong></td><td><code>GPIO15 (RXD0)</code></td><td><span class="pill c-bus">3.3V PL011</span></td><td>Cắm thẳng &larr; ESP32 <code>GPIO17 (TX)</code> *(cùng nguồn WH-468)*</td></tr>
+            <tr><td>J8 — Pin 2, 4</td><td>Hàng chẵn #1–2</td><td><span class="pill c-nc">NC (5V)</span></td><td>Bọc cách điện, KHÔNG cấp nguồn qua đây</td></tr>
+            <tr><td><strong>Cổng USB-C</strong></td><td>PWR IN</td><td><span class="pill c-5">5.00V IN</span></td><td>Từ <code>WH-468 5V 5A</code>, dây <code>AWG18-20 &le;30cm</code></td></tr>
+            <tr><td><strong>Cổng USB 2.0</strong></td><td>2 cổng Đen</td><td><code>USB 2.0 HS</code></td><td><code>Logitech C930e (A1)</code> + <code>2x Ferrite 5mm</code></td></tr>
+            <tr><td><strong>Cổng CSI-2</strong></td><td><code>CAMERA</code></td><td><code>MIPI CSI-2</code></td><td><code>OV5647 (1.10a)</code> FFC &le;20cm, <strong>đồng quay HDMI1</strong></td></tr>
+            <tr><td><strong>Khe MicroSD</strong></td><td>Mặt dưới PCB</td><td>Lưu trữ OS</td><td>Thẻ <code>32GB (A5)</code> Trixie 64-bit + zram 2GB</td></tr>
+            <tr><td><strong>Tách khỏi Pi</strong></td><td>Cầu đấu <code>WH-468</code></td><td><span class="pill c-5">5.00V 5A</span></td><td><code>2x Quạt vỏ nhôm</code> + <code>20 LED 5V (1.10b)</code></td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="card" style="margin-bottom:0;">
+        <h2>4. Cấu hình DIP `3x DRV8825`, `Wire` &amp; `3x KW12-3`</h2>
+        <table style="margin-bottom:8px;">
+          <thead>
+            <tr><th>Trục MK2</th><th>Vi bước</th><th>MS1 / MS2 / MS3</th><th><code>Vref</code> (Không tải)</th><th>STEP / DIR / EN</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>Đế xoay (<code>1.05</code>)</td><td><code>1/16</code></td><td><code>OFF / OFF / ON</code></td><td><code>0.35–0.40V</code></td><td><code>GPIO42 / 41 / 48</code></td></tr>
+            <tr><td>Khớp Vai (<code>1.04a</code>)</td><td><code>1/16</code></td><td><code>OFF / OFF / ON</code></td><td><code>0.40–0.45V</code></td><td><code>GPIO40 / 39 / 48</code></td></tr>
+            <tr><td>Khớp Khuỷu (<code>1.04b</code>)</td><td><code>1/16</code></td><td><code>OFF / OFF / ON</code></td><td><code>0.40–0.45V</code></td><td><code>GPIO47 / 38 / 48</code></td></tr>
+          </tbody>
+        </table>
+        <table>
+          <thead>
+            <tr><th>Giao tiếp</th><th>Chân ESP32</th><th>Thiết bị &amp; Kiểu đấu</th><th>Nguồn / Mức</th><th>Ghi chú</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><code>Wire (100k)</code></td><td><code>GPIO8/9</code></td><td><code>MPU6050 (0x68)</code></td><td><span class="pill c-5">5V</span> (I2C 3.3V)</td><td>Dây xoắn ~30–35cm (xa IBT-2)</td></tr>
+            <tr><td><code>LIMIT_BASE</code></td><td><code>GPIO1</code></td><td><code>KW12-3 #0</code> Đế (<code>NC&rarr;GND</code>)</td><td><span class="pill c-33">3.3V PULLUP</span></td><td>Chạm/hở dây = HIGH</td></tr>
+            <tr><td><code>LIMIT_SHLD</code></td><td><code>GPIO2</code></td><td><code>KW12-3 #1</code> Vai (<code>NC&rarr;GND</code>)</td><td><span class="pill c-33">3.3V PULLUP</span></td><td>Chạm/hở dây = HIGH</td></tr>
+            <tr><td><code>LIMIT_ELBW</code></td><td><code>GPIO19</code></td><td><code>KW12-3 #2</code> Khuỷu (<code>NC&rarr;GND</code>)</td><td><span class="pill c-33">3.3V PULLUP</span></td><td>Đã tắt USB OTG (dán bịt USB)</td></tr>
+          </tbody>
+        </table>
+      </section>
+    </div>
+  </div>
+
+  <!-- CẢNH BÁO AN TOÀN ĐIỆN -->
+  <section class="card page-break">
+    <h2>5. Danh mục Cảnh báo An toàn Điện Bắt buộc (ĐỌC KỸ TRƯỚC KHI CẮM PIN) <span class="badge">Chống cháy 3.3V &amp; Back-EMF</span></h2>
+    <div class="warn-grid">
+      <div class="warn-box warn-red">
+        <h3>1. Chống cháy chân 3.3V &amp; Chiều cắm DRV8825</h3>
+        <ul>
+          <li><strong>Chiều cắm <code>3x DRV8825</code>:</strong> <strong>KHÔNG cắt mạch <code>RST-SLP</code></strong> trên đế <code>1.07</code>, nhưng <strong>BẮT BUỘC đối chiếu chữ <code>EN/DIR/VMOT/GND</code></strong> vì vít <code>Vref</code> của <code>DRV8825</code> nằm <strong>phía chân <code>EN</code></strong> (ngược chiều với <code>A4988</code>)!</li>
+          <li><strong>Encoder A2 &amp; IBT-2:</strong> Bắt buộc cấp <code>VCC = 3.3V</code> từ ESP32-S3 (cấm cấp 5V).</li>
+          <li><strong>Bus I2C duy nhất 3.3V:</strong> Đã gỡ bỏ <code>AS5600 / TCA9548A</code>, <code>LCD 1602</code> &amp; <code>VL53L1X</code> nên chỉ còn bus <code>Wire</code> cho <code>MPU6050</code>.</li>
+          <li><strong>ESP32-S3 N8R2:</strong> CẤM <code>GPIO35-37</code>; bỏ trống <code>GPIO3, 15, 16, 20, 21, 43–46</code>; dán băng keo bịt cổng USB OTG (chỉ nạp qua cổng <code>COM/UART</code>).</li>
+        </ul>
+      </div>
+      <div class="warn-box warn-amber">
+        <h3>2. Đấu nối "0 hàn trở rời" &amp; Chừa Tụ bù Domino</h3>
+        <ul>
+          <li><strong>0 hàn trở rời:</strong> Cắm thẳng dây <code>UART1</code> (nhớ rút giắc khỏi RPi khi cắm USB nạp ESP32), cắm thẳng <code>STEP_EN</code>, bỏ hẳn trở <code>1kR/10kR/220R</code>.</li>
+          <li><strong>Nhánh 1 (14.8V — <code>DRV8825</code> chịu 45V):</strong> Vẫn chừa cầu đấu domino gắn <code>2x 2200uF 35V + TVS 1.5KE22CA + 1kR 2W</code> trước khi test tải nặng / E-Stop.</li>
+          <li><strong>Nhánh 2 (6.00V — ngõ ra <code>XL4016E1</code>):</strong> Chừa điểm gắn <code>1x 2200uF 25V + 104</code> sát <code>1x MG996R</code>.</li>
+          <li><strong>Nhánh 3 (5.00V — ngõ ra <code>WH-468</code>):</strong> Chừa điểm gắn <code>1x 470-1000uF 16V + 104</code> sát RPi 4 &amp; ESP32.</li>
+        </ul>
+      </div>
+      <div class="warn-box warn-blue">
+        <h3>3. Quy trình Đo VOM (Vì đã bỏ cầu chì 1.19)</h3>
+        <ul>
+          <li><strong>Bước 1 (Đo nguội):</strong> Chưa cắm pin XT60, dùng VOM thang thông mạch kiểm tra mọi thanh cái <code>14.8V / 6.0V / 5.0V / 3.3V</code> không chạm chập về <code>GND</code>.</li>
+          <li><strong>Bước 2 (Chỉnh 6.00V &amp; <code>Vref</code> không tải):</strong> Rút giắc servo &amp; motor &rarr; chỉnh <code>XL4016E1 = 6.00V &plusmn; 0.05V</code> khóa keo; chỉnh vít <code>Vref DRV8825 = 0.35–0.45V</code> trước khi cắm NEMA 17.</li>
+          <li><strong>Bước 3 (Kiểm tra 5V):</strong> Đo ngõ ra <code>WH-468</code> đạt <code>4.95–5.15V</code> trước khi cắm USB-C vào RPi 4B và 5V vào ESP32-S3.</li>
+          <li><strong>Bước 4 (Khóa tốc độ &amp; Giám sát Live):</strong> Giữ <code>max_PWM &le; 80%</code> cho JGB37-520; giữ Wi-Fi bật dạng <strong>Read-Only Live 2 Camera</strong> tại <code>http://thha.local:5000/</code> và đồng bộ trạng thái qua UART1 (OTA chỉ chạy ở STANDBY).</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <!-- BẢNG PHÂN NHÓM 32 LINH KIỆN -->
+  <section class="card">
+    <h2>6. Bảng Phân bổ Đủ 31 Linh kiện BOM theo 6 Khối Chức năng <span class="badge">Khớp 100% docs/bom.md</span></h2>
+    <div class="grid-3">
+      <table>
+        <thead><tr><th colspan="3">Khối 1 (6) &amp; Khối 2 (5)</th></tr></thead>
+        <tbody>
+          <tr><td><code>1.17</code></td><td>Pin 4S 14.8V 10C + BMS 40A</td><td>14.8V</td></tr>
+          <tr><td><code>1.18</code></td><td>Adapter sạc 4S Li-ion 16.8V 2A</td><td>Sạc 4S</td></tr>
+          <tr><td><code>1.16</code></td><td>Nút E-Stop LAY37-02ZS 22mm 2NC</td><td>Cắt +14.8V</td></tr>
+          <tr><td><code>1.20</code></td><td>Buck XL4016E1 8A (Nhánh 2)</td><td>6.00V</td></tr>
+          <tr><td><code>1.21</code></td><td>Ổn áp WH-468 5V 5A (Nhánh 3)</td><td>5.00V</td></tr>
+          <tr><td><code>1.23</code></td><td>Dây, dây KW12-3, XT60, 3x XH4P, 2x Ferrite</td><td>Dẫn &amp; Lọc</td></tr>
+          <tr><td><code>A4</code></td><td>RPi 4B 4GB + Vỏ nhôm 2 quạt</td><td>USB-C / 5V</td></tr>
+          <tr><td><code>A5</code></td><td>Thẻ nhớ MicroSD 32GB chính</td><td>Khe SD Pi</td></tr>
+          <tr><td><code>A1</code></td><td>Webcam Logitech C930e/c</td><td>USB 2.0</td></tr>
+          <tr><td><code>1.10a</code></td><td>Camera RPi V1.3 OV5647</td><td>CSI-2</td></tr>
+          <tr><td><code>1.10b</code></td><td>Mạch 20 LED MicroUSB 5V</td><td>WH-468 5V</td></tr>
+        </tbody>
+      </table>
+
+      <table>
+        <thead><tr><th colspan="3">Khối 3 (2) &amp; Khối 4 (6) &amp; Khối 5 (4)</th></tr></thead>
+        <tbody>
+          <tr><td><code>A3</code></td><td>2x Cầu H IBT-2 (BTS7960)</td><td>14.8V / 3.3V</td></tr>
+          <tr><td><code>A2</code></td><td>2x JGB37-520 + Encoder</td><td>&le;80% / 3.3V</td></tr>
+          <tr><td><code>1.04a</code></td><td>NEMA 17 + 1:14 (Khớp Vai)</td><td>DRV8825 #1</td></tr>
+          <tr><td><code>1.04b</code></td><td>NEMA 17 + 1:14 (Khớp Khuỷu)</td><td>DRV8825 #2</td></tr>
+          <tr><td><code>1.05</code></td><td>NEMA 17 17HS4401 (Đế xoay)</td><td>DRV8825 #0</td></tr>
+          <tr><td><code>1.06</code></td><td>3x Driver StepStick DRV8825</td><td>45V / Vref</td></tr>
+          <tr><td><code>1.07</code></td><td>3x Đế Driver (cắm zin 0 cắt)</td><td>DIP 1/16</td></tr>
+          <tr><td><code>A6</code></td><td>1x Servo MG996R (Ngàm kẹp)</td><td>6.00V</td></tr>
+          <tr><td><code>1.03</code></td><td>ESP32-S3-DevKitC-1 N8R2</td><td>5V &rarr; 3.3V</td></tr>
+          <tr><td><code>A7</code></td><td>IMU MPU6050 GY-521 (Có sẵn)</td><td>5V / Wire</td></tr>
+          <tr><td><code>1.09</code></td><td>3x Công tắc KW12-3 (NC&rarr;GND)</td><td>GPIO1/2/19</td></tr>
+          <tr><td><code>1.15</code></td><td>Nút Start LA16-11 (bỏ MTS-102)</td><td>GPIO0</td></tr>
+        </tbody>
+      </table>
+
+      <table>
+        <thead><tr><th colspan="3">Khối 6 — Cơ khí không nối dây (8)</th></tr></thead>
+        <tbody>
+          <tr><td><code>1.24</code></td><td>Ốc inox M2/2.5/3/4/5, cấy nhiệt M3/4</td><td>Bắt KW12-3</td></tr>
+          <tr><td><code>2.01</code></td><td>Bộ đai GT2 (20T, 60T, 2GT-280)</td><td>Đế xoay 1:3</td></tr>
+          <tr><td><code>2.02</code></td><td>Vòng bi chà 51106 (30x47x11)</td><td>Mâm xoay</td></tr>
+          <tr><td><code>2.03</code></td><td>6x 608ZZ + 10x 624ZZ + trục inox</td><td>Khớp MK2</td></tr>
+          <tr><td><code>2.05</code></td><td>In 3D PETG trọn gói (~1.62 kg)</td><td>Gồm 4 bánh</td></tr>
+          <tr><td><code>2.06</code></td><td>8x Vòng O-ring NBR (ID 54-56)</td><td>Bám ray</td></tr>
+          <tr><td><code>2.07</code></td><td>2x Khớp nối 6mm + 2x 608ZZ + 2x Khóa 8mm + 4x Long đền M8</td><td>Trục bánh</td></tr>
+          <tr><td><code>2.08</code></td><td>Mút EVA, decal bóng, đối trọng thép</td><td>Hoàn thiện</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+</div>
+</body>
+</html>

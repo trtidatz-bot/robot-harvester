@@ -1,0 +1,158 @@
+================================================================================================
+  ROBOT HARVESTER - CHECKLIST DAU DAY & KIEM TRA AN TOAN (CHOT 100% DRV8825 - 0 CAT MACH/TRO)
+================================================================================================
+Luu y: File dinh dang <= 100 ky tu/dong (UTF-8) de in giay A4 hoac xem tren dien thoai.
+Tham chieu chi tiet: docs/wiring_architecture.md | wiring_diagram.html | wiring_tinkercad.html
+
+------------------------------------------------------------------------------------------------
+1. SO DO KHOI ASCII TONG QUAN (3 NHANH NGUON + STAR GROUND + 1 BUS I2C + 3x KW12-3 + UART CUNG)
+------------------------------------------------------------------------------------------------
+  [1.17 Pin 4S 14.8V]---(XT60E-F)--->[1.16 LAY37-02ZS 2NC]--> THANH CAI 14.8V (Nhanh 1)
+         |                                                       |--[2x IBT-2 A3]--->[2x JGB37]
+         |                                                       |--[3x DRV8825]---->[3x NEMA17]
+         |                                                       |--[1.20 XL4016E1 6.00V]
+         |                                                       |     `-->[A6 1x MG996R Kep]
+         |                                                       `--[1.21 WH-468 5.00V 5A]
+         |                                                             |--(USB-C)-->[A4 RPi 4B]
+         |                                                             |--(5V)----->[Quat+20LED]
+         |                                                             |--(5V)----->[A7 MPU6050]
+         |                                                             `--(5V_IN)-->[1.03 ESP32]
+         `--> [STAR GROUND 0V] (Tat ca GND 14.8V, 6.00V, 5.00V, 3.3V quy ve 1 diem duy nhat!)
+
+  [A1 C930 USB]--(USB 2.0 den + 2x Ferrite)--> [A4 RPi 4B] <--(UART1 3.3V Pin8/10)--> [ESP32-S3]
+  [1.10a OV5647]--(CSI-2 FFC <=20cm)---------> [A4 RPi 4B]     (GPIO17 TX / GPIO18 RX cam thang)
+
+  [1.03 ESP32-S3-DevKitC-1 N8R2] (24 GPIO sach | Du phong NC: GPIO3, 15, 16, 20, 21)
+    |-- GPIO4..7   (PWM <=80%) ------------> [A3 2x IBT-2] (VCC=3.3V, R_EN/L_EN=3.3V)
+    |-- GPIO10..13 (PCNT 3.3V) <------------ [A2 2x Encoder Hall JGB37-520] (Cam 5V vao GPIO!)
+    |-- GPIO42/41, 40/39, 47/38, GPIO48 ---> [1.07 De 3x DRV8825] (STEP/DIR/EN cam thang)
+    |-- GPIO14 ----------------------------> [A6 1x Servo MG996R] (Ngam kep C)
+    |-- Wire 100kHz (GPIO8/9) <------------> [A7 MPU6050 0x68]
+    |-- GPIO1 / GPIO2 / GPIO19 (PULLUP) <--- [1.09 3x KW12-3] (NC -> GND: De, Vai, Khuyu)
+    `-- GPIO0 (LA16-11 Start) | Du phong NC: GPIO3, 15, 16, 20, 21
+
+------------------------------------------------------------------------------------------------
+2. BANG TRA NHANH DIP SWITCH (3x DE 1.07 + DRV8825) & CHAN CAM ESP32-S3 (0 CAT MACH!)
+------------------------------------------------------------------------------------------------
+  Truc canh tay       | Vi buoc | MS1 | MS2 | MS3 | Vref (khong tai) | STEP   | DIR    | EN chung
+  --------------------+---------+-----+-----+-----+------------------+--------+--------+---------
+  De xoay (17HS4401)  |  1/16   | OFF | OFF | ON  | 0.35-0.40V (0.7A)| GPIO42 | GPIO41 | GPIO48
+  Khop Vai (1:14)     |  1/16   | OFF | OFF | ON  | 0.40-0.45V (0.8A)| GPIO40 | GPIO39 | GPIO48
+  Khop Khuyu (1:14)   |  1/16   | OFF | OFF | ON  | 0.40-0.45V (0.8A)| GPIO47 | GPIO38 | GPIO48
+  (Tuy chon vi buoc 1/32: gat MS1/MS2/MS3 = ON/ON/ON. Mach RST-SLP de ZIN, KHONG CAT!)
+
+  CANH BAO: 1) Cam DRV8825 DUNG CHIEU: vit Vref nam phia chan EN (khop chu EN/DIR/VMOT/GND)!
+            2) CAM DUNG GPIO35, GPIO36, GPIO37 (PSRAM). Bo trong GPIO43/44, GPIO45, GPIO46.
+            3) Dan bang keo bit cong USB OTG tren ESP32-S3 N8R2 (GPIO19 gan cho KW12-3 Khuyu).
+
+------------------------------------------------------------------------------------------------
+KHOI 0 - KIEM TRA VOM & CHUAN BI AN TOAN TRUOC KHI CAM PIN (BAT BUOC VI BO CAU CHI 1.19)
+------------------------------------------------------------------------------------------------
+[ ] [Chuan bi - De 1.07+DRV8825]-> [Cam dung chieu Vref phia EN] | An toan | KHONG cat RST-SLP!
+[ ] [Chuan bi - ESP32 USB-OTG] -> [Dan bang keo bit cong OTG] | An toan  | Chi nap qua cong UART
+[ ] [VOM Nguoi - Thanh cai] ---> [Do tro khang + voi GND]    | Chinh xac| Khong duoc cham chap 0R
+[ ] [Test 14.8V - 1.20 XL4016] -> [Chinh dung 6.00V khong tai]| 6.00V    | Nho keo khoa vit bien tro
+[ ] [Test 14.8V - 1.21 WH-468] -> [Do ap ra dat 4.95-5.15V]  | 5.00V    | Moi duoc cam RPi4 & ESP32
+[ ] [Test 14.8V - 1.06 DRV8825]-> [Chinh Vref 0.35-0.45V]    | Ko motor | Moi duoc cam 3x NEMA 17
+
+------------------------------------------------------------------------------------------------
+KHOI 1 - HE THONG NGUON 3 NHANH, STAR GROUND & CHO CHUA TU HOA (6 HANG MUC: 1.16..1.23)
+------------------------------------------------------------------------------------------------
+[ ] [1.17 Pin 4S - Cuc +] -----> [1.16 LAY37-02ZS - NC1/NC2 in] | AWG14 Do | Qua giac XT60E-F (1.23)
+[ ] [1.16 LAY37-02ZS - NC out]-> [Thanh cai +14.8V Nhanh 1] | AWG14 Do | Cat cung toan xe (2NC)
+[ ] [1.17 Pin 4S - Cuc -] -----> [Diem Star Ground 0V]       | AWG14 Den| Mass goc duy nhat (XT60)
+[ ] [1.17 Pin 4S - Cong sac] -----> [1.18 Adapter Sac 16.8V 2A] | Sac pin  | Do cell <0.02V (da bo BX100)
+[ ] [Thanh cai +14.8V] --------> [1.20 Buck XL4016E1 - IN+]  | AWG16 Do | Nhanh 2 rieng cho Servo
+[ ] [Diem Star Ground] --------> [1.20 Buck XL4016E1 - IN-]  | AWG16 Den| Mass chung
+[ ] [1.20 XL4016E1 - OUT+ 6.0V]-> [Thanh cai +6.00V Nhanh 2] | AWG16 Cam| Khoa cung 6.00V bang keo
+[ ] [1.20 XL4016E1 - OUT-] ----> [Diem Star Ground]          | AWG16 Den| Mass chung Nhanh 2
+[ ] [Thanh cai +14.8V] --------> [1.21 WH-468 5V 5A - IN+]   | AWG16 Do | Nhanh 3 logic & RPi 4
+[ ] [Diem Star Ground] --------> [1.21 WH-468 5V 5A - IN-]   | AWG16 Den| Mass chung
+[ ] [1.21 WH-468 - OUT+ 5.0V] -> [Thanh cai +5.00V Nhanh 3]  | AWG16 Van| Ap co dinh, khong tro
+[ ] [1.21 WH-468 - OUT-] ------> [Diem Star Ground]          | AWG16 Den| Mass chung Nhanh 3
+[ ] [Chua cho - Nhanh 1 14.8V] -> [2x2200uF 35V+TVS+1kR 2W]  | Bo sung  | GAN TRUOC KHI TEST NANG!
+[ ] [Chua cho - Nhanh 2 6.00V] -> [1x2200uF 25V + Tu 104]    | Bo sung  | Sat MG996R kep chong sut ap
+[ ] [Chua cho - Nhanh 3 5.00V] -> [1x470uF 16V + Tu 104]     | Bo sung  | Sat USB-C Pi & ESP32 5V
+
+------------------------------------------------------------------------------------------------
+KHOI 2 - THI GIAC MAY & MAY TINH NHUNG RPI 4B (5 HANG MUC: A1, A4, A5, 1.10a, 1.10b)
+------------------------------------------------------------------------------------------------
+[ ] [Thanh cai +5.00V WH-468] -> [A4 RPi 4B - Cong USB-C +]  | AWG18 Van| Day <=30cm, cam dung USB-C
+[ ] [Diem Star Ground WH-468] -> [A4 RPi 4B - Cong USB-C -]  | AWG18 Den| Cam sac mong AWG24-28!
+[ ] [Thanh cai +5.00V WH-468] -> [A4 2x Quat vo nhom - Day +]| AWG22 Van| Tach khoi GPIO/USB RPi 4
+[ ] [Diem Star Ground WH-468] -> [A4 2x Quat vo nhom - Day -]| AWG22 Den| Mass chung WH-468
+[ ] [Thanh cai +5.00V WH-468] -> [1.10b Mach 20 LED - 5V]    | AWG22 Van| Tach khoi USB Pi (do VOM)
+[ ] [Diem Star Ground WH-468] -> [1.10b Mach 20 LED - GND]   | AWG22 Den| Dan tam tan sang mo
+[ ] [A5 MicroSD 32GB] ---------> [A4 RPi 4B - Khe MicroSD]   | The chinh| RPi OS Trixie, de rut the
+[ ] [A1 Logitech C930e/c] -----> [A4 RPi 4B - Cong USB 2.0]  | USB den  | Cam cong den, tranh USB3
+[ ] [1.23 Ferrite 5mm #1] -----> [Cap USB C930 sat RPi 4]    | Cach 3cm | Chan nhieu EMI vao USB
+[ ] [1.23 Ferrite 5mm #2] -----> [Cap USB C930 sat than cam] | Cach 7cm | Tach xa day IBT-2 >=3-5cm
+[ ] [1.10a Cam OV5647] --------> [A4 RPi 4B - Cong CAMERA]   | FFC<=20cm| Dong->HDMI1, Xanh->LAN
+[ ] [A4 RPi J8 - Pin 6 GND] ---> [1.03 ESP32 - GND (J1-22)]  | JST-XH 4P| Dau J8 dung vo 1x3P boc co
+[ ] [A4 RPi J8 - Pin 8 TXD0] --> [1.03 ESP32 - GPIO18 RX]    | Cam thang| Rut giac khi nap USB ESP32
+[ ] [A4 RPi J8 - Pin 10 RXD0] <- [1.03 ESP32 - GPIO17 TX]    | Cam thang| Dung chung WH-468 5V 5A
+
+------------------------------------------------------------------------------------------------
+KHOI 3 - DI CHUYEN BAM RAY & TRUYEN DONG 2 BANH SAU (2 HANG MUC: A2, A3)
+------------------------------------------------------------------------------------------------
+[ ] [Thanh cai +14.8V] --------> [A3 IBT-2 Trai - Chan B+]   | AWG16 Do | Nguon dong luc banh Trai
+[ ] [Diem Star Ground] --------> [A3 IBT-2 Trai - Chan B-]   | AWG16 Den| Mass dong luc banh Trai
+[ ] [A3 IBT-2 Trai - M+ / M-] -> [A2 JGB37-520 Trai - Day +/-]| AWG16    | Dao 2 day neu quay nguoc
+[ ] [1.03 ESP32 - 3V3 (J1-1)] -> [A3 IBT-2 Trai - VCC/R_EN/L]| AWG22 Xan| Noi chung 3 chan vao 3.3V
+[ ] [A3 IBT-2 Trai - GND] -----> [Diem Star Ground]          | AWG22 Den| Mass logic IBT-2 Trai
+[ ] [1.03 ESP32 - GPIO4] ------> [A3 IBT-2 Trai - RPWM]      | AWG22 Luc| PWM <=80% (cam thang)
+[ ] [1.03 ESP32 - GPIO5] ------> [A3 IBT-2 Trai - LPWM]      | AWG22 Luc| PWM <=80% (cam thang)
+[ ] [Thanh cai +14.8V] --------> [A3 IBT-2 Phai - Chan B+]   | AWG16 Do | Nguon dong luc banh Phai
+[ ] [Diem Star Ground] --------> [A3 IBT-2 Phai - Chan B-]   | AWG16 Den| Mass dong luc banh Phai
+[ ] [A3 IBT-2 Phai - M+ / M-] -> [A2 JGB37-520 Phai - Day +/-]| AWG16    | Dao 2 day neu quay nguoc
+[ ] [1.03 ESP32 - 3V3 (J1-1)] -> [A3 IBT-2 Phai - VCC/R_EN/L]| AWG22 Xan| Noi chung 3 chan vao 3.3V
+[ ] [A3 IBT-2 Phai - GND] -----> [Diem Star Ground]          | AWG22 Den| Mass logic IBT-2 Phai
+[ ] [1.03 ESP32 - GPIO6] ------> [A3 IBT-2 Phai - RPWM]      | AWG22 Luc| PWM <=80% (cam thang)
+[ ] [1.03 ESP32 - GPIO7] ------> [A3 IBT-2 Phai - LPWM]      | AWG22 Luc| PWM <=80% (cam thang)
+[ ] [1.03 ESP32 - 3V3] --------> [A2 2x Encoder Hall - VCC] | AWG22 Xan| Cap 3.3V, doc xung PCNT
+[ ] [1.03 ESP32 - GND] --------> [A2 2x Encoder Hall - GND]  | AWG22 Den| Mass encoder
+[ ] [A2 Enc Trai - Kenh A / B]-> [1.03 ESP32 - GPIO10/GPIO11]| 3.3V PCNT| Khong dua 5V truc tiep!
+[ ] [A2 Enc Phai - Kenh A / B]-> [1.03 ESP32 - GPIO12/GPIO13]| 3.3V PCNT| Khong dua 5V truc tiep!
+
+------------------------------------------------------------------------------------------------
+KHOI 4 - CANH TAY EEZYBOTARM MK2 & THUNG XA (6 HANG MUC: 1.04a, 1.04b, 1.05, 1.06, 1.07, A6)
+------------------------------------------------------------------------------------------------
+[ ] [Thanh cai +14.8V] --------> [1.07 3x De driver - VMOT]  | AWG18 Do | Chung nguon dong luc 14.8V
+[ ] [Diem Star Ground] --------> [1.07 3x De driver - GND]   | AWG18 Den| Ca GND VMOT & GND logic
+[ ] [1.03 ESP32 - 3V3] --------> [1.07 3x De driver - VCC]   | AWG22 Xan| Bat buoc 3.3V (cam 5V!)
+[ ] [1.03 ESP32 - GPIO48] -----> [1.07 3x De driver - EN]   | Cam thang| Active LOW (khoi tao)
+[ ] [1.03 ESP32 - GPIO42/41] --> [1.07 De #0 De xoay - ST/DR]| DIP 001  | 1/16 step, Vref 0.35-0.40V
+[ ] [1.07 De #0 - 1A/1B/2A/2B]-> [1.05 NEMA17 De xoay - 4p] | AWG22    | 17HS4401 (GT2 1:3)
+[ ] [1.03 ESP32 - GPIO40/39] --> [1.07 De #1 Vai - ST/DR]   | DIP 001  | 1/16, Vref 0.40-0.45V
+[ ] [1.07 De #1 - 1A/1B/2A/2B]-> [1.04a NEMA17 1:14 Vai - 4p]| AWG22    | Chinh Vref truoc khi cam!
+[ ] [1.03 ESP32 - GPIO47/38] --> [1.07 De #2 Khuyu - ST/DR]  | DIP 001  | 1/16 step, Vref 0.40-0.45V
+[ ] [1.07 De #2 - 1A/1B/2A/2B]-> [1.04b NEMA17 1:14 Khuyu-4p]| AWG22    | Chinh Vref truoc khi cam!
+[ ] [Thanh cai +6.00V XL4016] -> [A6 MG996R Kep - Day +]  | AWG20 Cam| BAT BUOC DUNG 6.00V!
+[ ] [Diem Star Ground XL4016] -> [A6 MG996R Kep - Day -]  | AWG20 Den| Mass rieng nhanh 6.00V
+[ ] [1.03 ESP32 - GPIO14] -----> [A6 MG996R Kep - PWM]    | AWG22 Luc| PWM 50Hz (3.3V)
+
+------------------------------------------------------------------------------------------------
+KHOI 5 - MCU ESP32-S3 N8R2, CAM BIEN & GIAO DIEN UI (4 HANG MUC: 1.03, A7, 1.09, 1.15)
+------------------------------------------------------------------------------------------------
+[ ] [Thanh cai +5.00V WH-468] -> [1.03 ESP32-S3 - 5V (J1-21)]| AWG20 Van| Rut pin truoc khi cam USB
+[ ] [Diem Star Ground WH-468] -> [1.03 ESP32-S3 - GND]       | AWG20 Den| Star Ground
+[ ] [Thanh cai +5.00V WH-468] -> [A7 MPU6050 GY-521 - VCC]   | AWG22 Van| Cap 5V cho LDO 3.3V noi
+[ ] [Diem Star Ground] --------> [A7 MPU6050 GY-521 - GND]   | AWG22 Den| Day xoan ~30-35cm xa IBT-2
+[ ] [1.03 ESP32 - GPIO8/9] <---> [A7 MPU6050 - SDA/SCL]      | Wire 100k| 0x68 (pullup 3.3V, xoan GND)
+[ ] [1.09 KW12-3 #0 De xoay] --> [1.03 ESP32 - GPIO1 & GND]  | NC -> GND| INPUT_PULLUP, ho day = HIGH
+[ ] [1.09 KW12-3 #1 Khop Vai] -> [1.03 ESP32 - GPIO2 & GND]  | NC -> GND| INPUT_PULLUP, ho day = HIGH
+[ ] [1.09 KW12-3 #2 Khop Khuyu]> [1.03 ESP32 - GPIO19 & GND] | NC -> GND| INPUT_PULLUP (tat USB OTG)
+[ ] [1.15 Nut LA16-11 Start] --> [1.03 ESP32 - GPIO0 & GND]  | NO + GND | INPUT_PULLUP, ko giu boot
+[ ] [Giam sat Web Read-Only] --> [http://thha.local:5000/]   | UART1+WiF| Bao loi Cam1/Cam2/IMU len web
+
+------------------------------------------------------------------------------------------------
+KHOI 6 - CO KHI KHONG NOI DAY & LAP RAP CHONG NHIEU (8 HANG MUC: 1.24, 2.01..2.03, 2.05..2.08)
+------------------------------------------------------------------------------------------------
+[ ] [1.24 Oc M2/M2.5/M3/M4/M5]-> [1.09 3x KW12-3 & khung PETG]| Inox 304 | Bat chac 3 cong tac hanh trinh
+[ ] [2.05 In 3D PETG] ---------> [Khung, tru, MK2, 4 banh]   | Voi 0.6  | Tai ga KW12-3 + vau E-Stop
+[ ] [2.06 8x O-ring NBR] ------> [Ranh mat lan 4 banh PETG]  | ID 55x3.5| Bam chong truot ray thep (2 ranh/banh)
+[ ] [2.07 Khop noi 6mm + 608ZZ] -> [Banh sau/truoc + 2x Khoa 8mm + 4x Long den M8] | IC37256
+[ ] [2.01 Dai GT2 20T/60T] ----> [1.05 De xoay + 2.02 51106] | Ty so 1:3| Giam toc de xoay MK2
+[ ] [2.03 6x608ZZ + 10x624ZZ] -> [Cac khop canh tay MK2]     | Truc inox| Triet tieu do ro 4 khau
+[ ] [2.08 Mut EVA + Doi trong] -> [Vau E-Stop, ngam, day xe] | Hoan thien| Decal bong mang xa 14 do (bo keo AB)
+================================================================================================

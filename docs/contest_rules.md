@@ -1,0 +1,148 @@
+# Thể lệ & Thông số Cuộc thi Chính thức (`contest_rules.md`)
+
+- **Cuộc thi:** **Tiên phong Công nghệ năm 2026 – Robot Thu hoạch Thông minh** (*Creative Robot Contest – Smart Harvesting Robot Challenge*, học phần *Kỹ thuật Robot 1*).
+- **Nguồn tài liệu:** Tổng hợp từ bản giới thiệu chính thức [Tiên phong Công nghệ năm 2026.pdf](../Tiên%20phong%20Công%20nghệ%20năm%202026.pdf) (Slide 1–15) và đối chiếu với [Rules_CREATIVE ROBOT CONTEST.pdf](../Rules_CREATIVE%20ROBOT%20CONTEST.pdf), file CAD [Sa_Ban_Sample.ipt](../Inventor/Sa_Ban_Sample.ipt).
+- **Tài liệu liên kết:** [arena_specs.md](arena_specs.md) · [bom.md](bom.md) · [PROJECT_CONTEXT.md](../PROJECT_CONTEXT.md) · [AGENTS.md](../AGENTS.md)
+
+---
+
+## 1. Thông tin chung, Lịch trình & Đội hình
+
+| Hạng mục | Thông tin chính thức (`Tiên phong Công nghệ năm 2026.pdf`) | Ghi chú |
+|---|---|---|
+| **Tên cuộc thi** | Tiên phong Công nghệ năm 2026 – Robot Thu hoạch Thông minh | *Creative Robot Contest – Smart Harvesting Robot Challenge* |
+| **Đăng ký chính thức** | **26/11 – trước 10/12** *(đã xác nhận)* | Hoàn tất đăng ký & nộp kích thước phủ bì robot **trước 10/12** |
+| **Thi đấu dự kiến** | **24/12** | Mốc hoàn thiện & kiểm thử toàn hệ thống |
+| **Quy mô đội thi** | **Tối đa 06 sinh viên / đội** | Phù hợp với cơ cấu 6 thành viên hiện tại của đội |
+
+---
+
+## 2. Thông số Sa bàn & Đối tượng (Slide 5–6) và Đối chiếu tài liệu cũ
+
+### 2.1. Thông số mới trích xuất từ bản vẽ Slide 5–6
+- **Kích thước phủ bì vòng ray:** **`3980 × 1580 mm`** (2 đoạn ray thẳng **`2400 mm = 2 × 1200 mm`**, cung cua mép ngoài **`R790`** → `2400 + 2×790 = 3980 mm`).
+- **Kết cấu đường ray (`Inventor/Sa_Ban_Sample.ipt`):**
+  - **Mặt lăn (`Z = 0..60 mm`, KHÔNG có chân nâng ray):** Thép hộp **`60 × 60 mm`** đặt bệt trực tiếp trên sàn (`Z_rail_top = 60 mm`), khe lọt lòng giữa 2 ray **`200 mm`**, khoảng cách tim–tim **`260 mm`**, bề rộng lòng trong chữ O **`940 mm`**, `R_in_outer = 530 mm`, `R_in_inner = 470 mm`, `R_out_outer = 790 mm`, khe hở trên thanh giằng ngang `≥ 30 mm`. *(Khác minh họa khung 2 tầng trong Slide 6, sa bàn thực tế đã xác nhận không có chân nâng ray.)*
+- **Bố trí cây thông & khoang ray (Slide 5):**
+  - Đoạn thẳng chia làm **3 ô đặt 3 cây thông** (ô giữa lọt lòng **`690 mm`**, bước giữa các thanh giằng ngang **`750 mm`**).
+  - Đường kính tán mỗi cây: **`Ø600 mm`** (bán kính tán `300 mm`), chiều cao **`H = 900 / 1200 mm`**.
+  - Khoảng cách ngang từ tâm robot (giữa 2 ray) tới tâm cây = `630 mm`; tới mép ngoài tán cây = `330 mm`; tới tâm trái sát mép tán ≈ **`350–390 mm`**.
+- **Trái cây & Tag nhận diện:**
+  - Số lượng chính thức: **3 cây/sân × 5 trái/cây = 15 trái sân nhà** (màu đỏ/vàng), **treo ngẫu nhiên** trên cây `H = 900 / 1200 mm`.
+  - Đường kính trái: **`Ø80 mm`**, mỗi trái treo kèm **`AprilTag (35 × 35 mm)`** *(họ mã chưa chốt)* để camera quét ra tọa độ 3D từ camera tới trái phục vụ điều khiển cánh tay tới hái.
+- **Thẻ QR định vị cây:** 6 thẻ **khả năng cao nằm ngay giữa khe `200 mm` của 2 thanh ray** như hình sa bàn mẫu ở cả 2 phía thẳng (2 phía đối diện của mỗi cây), **chỉ cung cấp thông tin định vị cây** (ID cây/mặt tiếp cận).
+- **Bố trí 2 sân đối kháng:** Hai sân đặt **kế bên nhau** *(không có đường ray nối giữa 2 sân)* → mỗi đội chạy độc lập trên vòng ray chữ O sân nhà.
+- **Giỏ / Thùng tiếp nhận trái tại điểm xuất phát:**
+  - Kết cấu: **`Thùng đỏ / xanh (600 × 400 mm) + ống trụ Ø250 mm`** canh giữa chiều dài ray; **chiều cao miệng ống tạm chốt theo `Inventor/Sa_Ban_Sample.ipt` là `Z = 400 mm` từ mặt sàn (`340 mm` trên đỉnh ray `Z = 60 mm`)**.
+  - Khoảng cách ngang: Mép gần của thùng cách mép ngoài ray ngoài **`300 mm`** → mép gần ống trụ `Ø250` cách mép ngoài ray ngoài **`375 mm`** (cách tâm xe **`535 mm`**), tâm ống trụ `Ø250` cách mép ngoài ray ngoài **`500 mm`** (cách tâm xe **`660 mm`**).
+
+### 2.2. Bảng đối chiếu điểm mới & mâu thuẫn với tài liệu cũ
+
+| Hạng mục | Tài liệu cũ (`Rules` + bản CAD sơ khai) | Trạng thái chốt hiện tại (`Slide 5–6` + `Sa_Ban_Sample.ipt` + Xác nhận đội) | Đánh giá & Hướng xử lý |
+|---|---|---|---|
+| **Chiều dài phủ bì & đoạn thẳng ray** | `3850 × 1580 mm` (`L_straight = 2270 mm`, `C_mid ≈ 8,50 m`) | **`3980 × 1580 mm`** (`L_straight = 2400 mm`, `C_mid ≈ 8,76 m`) | File `Inventor/Sa_Ban_Sample.ipt` hiện đã khớp `3980 × 1580 mm`; vẫn tham số hóa quãng đường trong firmware/vision |
+| **Tiết diện ray, khe `200`, `R790`, vi sai cua** | `60×60 mm`, khe `200 mm`, `R_c_in = 500`, `R_c_out = 760`, tỷ số `1,520` | **Giữ nguyên** (`60×60`, khe `200`, `R530`, `R790`, tim–tim `260`) | Hệ bánh gờ nông `D60 + O-ring` và tỷ số vi sai `1,520` giữ nguyên |
+| **Chân đỡ đường ray** | Đặt bệt sàn gạch | **ĐÃ XÁC NHẬN: Không có chân nâng ray**, ray `60×60` đặt trực tiếp trên sàn (`Z_rail_top = 60 mm`) | Khớp `Inventor/Sa_Ban_Sample.ipt`; bỏ bước quy đổi chiều cao chân nâng ray |
+| **Số lượng cây & chiều cao cây** | **4 cây** cao **~1 m** (`20 trái`/sân nhà) | **Đã chốt: 3 cây thông** `Ø600`, **`H = 900 / 1200 mm`**, **trái treo ngẫu nhiên** (**15 trái**/sân nhà) | Bỏ phương án 4 cây; thị giác & IK tham số hóa cho cả 2 cỡ cây `900/1200 mm` |
+| **Đường kính trái & Tag** | Giả định `D = 50–70 mm`, không đề cập Tag | **Quả `Ø80 mm` treo kèm `AprilTag 35×35 mm`** *(họ mã chưa chốt)* | Mở rộng ngàm kẹp lên `105–115 mm`; dùng `AprilTag` giải tọa độ 3D (`solvePnP` + `TAG_TO_FRUIT_OFFSET`) |
+| **Vai trò & vị trí thẻ QR** | Giả định dưới gốc cây | **Khả năng cao nằm giữa khe `200 mm` giữa 2 thanh ray như sa bàn mẫu; chỉ định vị cây** | `Camera RPi V1.3 (OV5647 5MP, CSI)` nhìn xuống khe `200 mm` xác định ID cây, không lấy tọa độ trái từ QR |
+| **Bố trí 2 sân thi đấu** | Để mở khả năng kết nối sang sân đối phương | **Hai sân đặt kế bên nhau, không nối ray** | Tập trung 100% sân nhà (**tối đa 15 trái**), đặt Soft Limit không vươn chạm sân bạn |
+| **Giỏ nhận trái tại điểm xuất phát** | Chưa có kích thước, giả định đặt sát mép ngoài ray | **Thùng `600×400` + ống trụ `Ø250`** (tạm lấy miệng **`Z = 400 mm`** theo `Sa_Ban_Sample.ipt`), mép thùng cách ray **`300 mm`** | Tâm ống cách tâm xe `660 mm`, cấm phóng trái; cơ cấu xả cần ra cao độ `> 400 mm` |
+
+---
+
+## 3. Yêu cầu Kỹ thuật Bắt buộc đối với Robot
+
+| Phân hệ | Yêu cầu từ Thể lệ (Slide 7–10 & `Rules`) | Áp dụng cho hệ thống Robot Harvester |
+|---|---|---|
+| **Robot di động** | Di chuyển trên ray chữ O (đội tự chọn hướng); khởi động, dừng, đổi hướng và dừng ổn định khi thao tác; kích thước **đăng ký trước**; khối lượng **phù hợp khả năng chịu tải của đường ray** | Chạy 1 chiều cùng chiều kim đồng hồ; `4×` bánh xe tự vẽ CAD & in 3D PETG gờ trong nông `6–8 mm` (`D60mm`, tạm giữ kích thước Inventor `74 mm`) lồng `8×` vòng O-ring NBR (kèm đối trọng thép đáy khung); ray đặt trực tiếp trên sàn (`Z = 0..60 mm`, không có chân nâng) |
+| **Cánh tay & Cơ cấu thu hoạch** | Bắt buộc có cánh tay hoặc cơ cấu thao tác (kẹp, móc/kéo, đẩy kết hợp hứng hoặc hút nếu an toàn); không bắt buộc tay công nghiệp nhiều DoF (`2–4 DoF` là phù hợp), thể hiện kiến thức *Robotics 1* (động học, truyền động, không gian làm việc, điều khiển) | EEZYbotARM MK2 (`3 DoF` + servo kẹp `MG996R` = 4 cơ cấu chấp hành), có tháo móc an toàn trục Z `+2,5 cm` và kiểm soát Soft Limit |
+| **Thị giác máy & AI** | Nhận dạng trái bằng **thị giác máy hoặc AI** là **bắt buộc** (màu sắc, hình dạng, ngưỡng màu, ROI, OpenCV, YOLO, CNN... không bắt buộc học sâu); nhận biết vị trí cây bằng **mã QR** hoặc cơ chế định vị được BTC chấp thuận | Kết hợp `Camera RPi V1.3 (OV5647 5MP, CSI)` (đọc QR trong khe `200 mm`) + `Logitech C930e/C930c` (CIE Lab / YOLOv8n + giải mã `AprilTag 35×35 mm` định vị 3D `solvePnP`) |
+| **Thùng chứa & Giao trái** | Bắt buộc có thùng chứa tích hợp giữ trái ổn định, hạn chế rơi khi chạy/cua; đủ dung tích và cho phép giao trái vào giỏ tại điểm xuất phát theo quy trình đã đăng ký | Thùng 3 làn `Storage_Bin_3Lane` chứa **15–20 trái `Ø80 mm`** (không cửa xả); khi về đích cánh tay MK2 gắp từng trái từ thùng thả vào miệng ống `Ø250 mm` |
+
+---
+
+## 4. Chu trình Thi đấu, Thời gian & Điều kiện Trái Hợp lệ
+
+### 4.1. Một chu trình thu hoạch hoàn chỉnh (6 bước)
+1. **Xuất phát** tại vị trí quy định (điểm xuất phát có giỏ/ống `Ø250` bên ngoài ray).
+2. **Di chuyển trên ray**, đọc mã QR xác định ID cây và phía tiếp cận.
+3. **Nhận dạng trái** bằng thị giác máy / AI và xác định tọa độ mục tiêu.
+4. **Tiếp cận và thu hoạch** bằng cánh tay và cơ cấu kẹp/móc/đẩy.
+5. **Đưa trái vào thùng chứa** gắn trên robot, giữ ổn định khi di chuyển.
+6. **Quay về điểm xuất phát**, chuyển trái từ robot vào **giỏ / ống trụ `Ø250` quy định**.
+
+### 4.2. Khung thời gian một lượt thi đấu (2 đội thi đồng thời)
+
+| Giai đoạn | Thời lượng đề xuất | Ghi chú vận hành |
+|---|---:|---|
+| Kiểm tra kỹ thuật & bố trí robot | **3 phút** | Trọng tài kiểm tra robot, pin, dây, nút E-Stop; BTC bố trí trái ngẫu nhiên |
+| **Thời gian thi đấu chính thức** | **5 phút (300 giây)** | `MATCH_TIMER_CUTOFF` ở **230s (3 phút 50 giây)** để kịp về đích và cho cánh tay gắp từng trái thả vào ống `Ø250 mm` |
+| Xử lý sự cố (nếu có) | **Tối đa 1 phút** | Chỉ thực hiện khi có quyết định dừng của trọng tài |
+| Thu hồi robot, kiểm đếm & chuẩn bị lượt sau | **2–3 phút** | Trọng tài xác nhận xuất xứ từng trái trong giỏ và lập biên bản |
+
+> **Chu trình cuối trận:** Chu trình đã bắt đầu trước hiệu lệnh kết thúc thực hiện theo quy định công bố trước trận.
+
+### 4.3. Điều kiện để một trái được tính điểm (Đủ cả 5 điều kiện)
+1. Trái **đã rời khỏi vị trí gắn trên cây**.
+2. Trái **được giữ trong thùng chứa** hoặc cơ cấu vận chuyển của robot.
+3. Trái **được giao vào giỏ tại điểm xuất phát** đúng quy định.
+4. Trái **không bị hư hỏng** do hành vi vi phạm luật thi đấu.
+5. Trái **được trọng tài xác nhận khu vực xuất xứ** (tính theo khu vực gắn ban đầu).
+
+> **Lưu ý quan trọng:** Trái rơi trên mặt sa bàn, rơi dọc đường ray hoặc còn nằm trên thùng robot chưa giao vào giỏ khi kết thúc = **0 điểm**.
+
+---
+
+## 5. Cách Tính điểm & Xác định Đội thắng
+
+### 5.1. Công thức và Thang điểm
+$$S = 10 \times N_{\text{nhà}} + 15 \times N_{\text{đối\_phương}} + B$$
+
+| Hạng mục thành tích | Điểm | Ghi chú áp dụng |
+|---|---:|---|
+| Mỗi trái hợp lệ giao từ **khu vực của đội** ($N_{\text{nhà}}$) | **10 điểm/trái** | **Tối đa 15 trái (`150đ`)** trên 3 cây sân nhà (tổng tối đa **`175đ`** gồm `25đ` thưởng) |
+| Mỗi trái hợp lệ giao từ **khu vực đối phương** ($N_{\text{đối\_phương}}$) | **15 điểm/trái** | Không áp dụng do **2 sân đặt kế bên nhau, không nối ray** |
+| Hoàn thành chu trình và trở về đúng quy định | **+10 điểm** | Thưởng 1 lần/lượt |
+| Vận hành hoàn toàn tự động, không can thiệp thủ công | **+10 điểm** | Thưởng 1 lần/lượt sau khi trọng tài xác nhận |
+| Nhận dạng và định vị mục tiêu hoạt động thực tế | **+5 điểm** | Thưởng 1 lần/lượt sau khi trọng tài xác nhận |
+| Trái rơi ngoài thùng và không được giao | **0 điểm** | Không tính điểm cho trái rơi |
+
+- Điểm thưởng $B$ tối đa là **25 điểm** (`10 + 10 + 5`), không cộng trùng cho cùng một thành tích.
+
+### 5.2. Thứ tự phân định đội thắng (Tie-breaker 5 bậc)
+1. **Tổng điểm $S$ cao hơn**.
+2. Nếu bằng điểm: **nhiều trái hợp lệ đã giao hơn**.
+3. Nếu vẫn bằng: **nhiều trái hợp lệ từ khu vực đối phương hơn**.
+4. Nếu vẫn bằng: **thời gian hoàn thành chu trình giao trái cuối cùng nhanh hơn**.
+5. Nếu chưa phân định: **thi phụ** với bố trí trái mới.
+
+- **Nguyên tắc chống tranh chấp:** Xuất xứ trái tính theo khu vực gắn ban đầu; mỗi trái chỉ tính cho **1 đội và 1 lần**; **cấm lấy trái từ giỏ đối phương**.
+
+---
+
+## 6. Quy định An toàn & Hành vi Không được phép (Slide 14)
+
+### 6.1. Yêu cầu bắt buộc phải bảo đảm
+- **Pin DC an toàn**; toàn bộ dây điện, khớp nối và bộ phận chuyển động phải được **cố định chắc chắn**.
+- Phải có **nút dừng khẩn cấp (E-Stop)** hoặc phương án ngắt nguồn **dễ tiếp cận**.
+- Cánh tay hoạt động **trong vùng an toàn**, tránh va chạm với người vận hành, sa bàn hoặc robot đối phương.
+
+### 6.2. Các hành vi KHÔNG được phép
+- **CẤM** sử dụng **lưỡi cắt sắc**, **cơ cấu phóng trái**, vật liệu dễ cháy hoặc cơ cấu gây nguy hiểm.
+- **CẤM** chạm vào robot khi đang thi, trừ khi trọng tài yêu cầu dừng để xử lý sự cố.
+- **CẤM** cản trở, phá hoại hoặc gây nhiễu **camera, mã QR, cảm biến và hệ thống điều khiển** của đối thủ (thể lệ gốc **không cấm Wi-Fi**, nhưng để bảo toàn `+10đ` tự động hóa và đúng luật chống can thiệp thủ công, Wi-Fi chỉ dùng ở chế độ **giám sát thụ động Read-Only** — xem live 2 camera & telemetry, tuyệt đối không gửi lệnh điều khiển từ xa trong khi thi).
+- **CẤM** làm rơi, phá hoặc di chuyển trái nhằm ngăn đối thủ thu hoạch.
+- Trọng tài có quyền **dừng lượt thi ngay lập tức** khi có nguy hiểm hoặc khi robot làm thay đổi vị trí cây, mã QR, thiết bị sa bàn.
+
+---
+
+## 7. Trạng thái Thông số Sa bàn & Các Hạng mục Còn Mở Trước Khi Xuất STL Cuối
+
+- **Đã chốt / tạm chốt:**
+  - **3 cây thông/sân** (`Ø600 mm`, có khả năng có cả cây `H = 900 mm` và `1200 mm`, **15 trái `Ø80 mm` treo ngẫu nhiên**), **2 sân đặt kế bên nhau (không nối ray)**, **hạn đăng ký trước `10/12`**.
+  - **Không có chân nâng ray** (`Z_rail_top = 60 mm` đặt trực tiếp trên sàn); **miệng ống trụ `Ø250 mm`** tạm lấy theo `Inventor/Sa_Ban_Sample.ipt` là **`Z = 400 mm` từ mặt sàn (`340 mm` trên đỉnh ray)**.
+  - **Thẻ `QR`** khả năng cao đặt ở giữa khe `200 mm` như sa bàn mẫu (chỉ định vị cây); `AprilTag 35×35 mm` treo cùng trái để quét tọa độ 3D.
+- **Còn mở cần chốt thêm:**
+  1. **Chuẩn mã `AprilTag`, `TAG_TO_FRUIT_OFFSET` & định dạng chuỗi `QR`:** Họ mã `AprilTag` (`tag36h11`, `tag25h9`...) vẫn chưa chốt; vị trí treo tag so với tâm quả (`TAG_TO_FRUIT_OFFSET`) và định dạng chuỗi `QR` thực tế.
+  2. **Khối lượng trái mẫu `Ø80 mm` & phương án cố định trục bánh trước `Ø8`:** Xác nhận khối lượng trái mẫu để kiểm tra mô-men cuối cùng và chốt phương án cố định trục thép `Ø8` bánh trước (`Front_Axle_Shaft_8mm.ipt`, hiện `345 mm`).

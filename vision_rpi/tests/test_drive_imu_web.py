@@ -1,0 +1,505 @@
+"""Unit test cho tầng giao thức IMU/Drive UART1 và Web Dashboard /api/sensors, /api/drive/*.
+
+Chạy độc lập không cần phần cứng thật:
+  python -m unittest discover -s vision_rpi/tests -v
+"""
+
+from __future__ import annotations
+
+import json
+import struct
+import threading
+import time
+import unittest
+import urllib.error
+import urllib.request
+from pathlib import Path
+import sys
+
+VISION_DIR = Path(__file__).resolve().parents[1]
+if str(VISION_DIR) not in sys.path:
+    sys.path.insert(0, str(VISION_DIR))
+
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+
+
+class _MockSerial:
+    """Cổng serial giả lập trong bộ nhớ để kiểm thử TX/RX và ACK tức thời."""
+
+    def __init__(self, auto_ack: bool = True, on_write=None) -> None:
+        self.auto_ack = auto_ack
+        self.on_write = on_write
+        self.written_frames: list[bytes] = []
+        self._rx_buf = bytearray()
+        self._lock = threading.Lock()
+        self.in_waiting: int = 0
+        self.closed: bool = False
+
+    def write(self, data: bytes) -> int:
+        from uart_health import FrameParser, MsgType, pack_frame
+
+        raw = bytes(data)
+        with self._lock:
+            self.written_frames.append(raw)
+        if self.on_write is not None:
+            self.on_write(raw)
+
+        if self.auto_ack:
+            parser = FrameParser()
+            for seq, msg_type, _payload in parser.feed(raw):
+                if msg_type >= 0x30:
+                    ack = pack_frame(
+                        seq,
+                        MsgType.MSG_ACK,
+                        struct.pack("<BB", seq & 0xFF, msg_type & 0xFF),
+                    )
+                    with self._lock:
+                        self._rx_buf.extend(ack)
+                        self.in_waiting = len(self._rx_buf)
+        return len(raw)
+
+    def read(self, size: int = 1) -> bytes:
+        with self._lock:
+            if not self._rx_buf:
+                return b""
+            n = min(len(self._rx_buf), max(1, int(size)))
+            out = bytes(self._rx_buf[:n])
+            del self._rx_buf[:n]
+            self.in_waiting = len(self._rx_buf)
+            return out
+
+    def close(self) -> None:
+        self.closed = True
+
+
+class TestImuAndCommandProtocol(unittest.TestCase):
+    """Kiểm tra struct 34B MSG_IMU_ODOM, 7 hàm pack_cmd_* và UartHealthReporter ACK."""
+
+    def test_imu_odom_34_bytes_roundtrip_and_dict(self) -> None:
+        from uart_health import (
+            ImuOdomFlags,
+            ImuOdomPayload,
+            MsgType,
+            imu_odom_to_dict,
+            pack_imu_odom,
+            unpack_imu_odom,
+        )
+
+        self.assertEqual(int(MsgType.MSG_IMU_ODOM), 0x22)
+        self.assertEqual(int(MsgType.CMD_SET_SPEED_CFG), 0x32)
+
+        flags = int(ImuOdomFlags.IMU_OK | ImuOdomFlags.IN_CURVE_180 | ImuOdomFlags.DRIVE_ACTIVE)
+        odom = ImuOdomPayload(
+            roll_deg_x10=-15,
+            pitch_deg_x10=23,
+            yaw_deg_x10=1795,
+            ax_mg=-120,
+            ay_mg=45,
+            az_mg=985,
+            gx_dps_x10=12,
+            gy_dps_x10=-8,
+            gz_dps_x10=340,
+            left_vel_mm_s=248,
+            right_vel_mm_s=377,
+            left_dist_mm=12500,
+            right_dist_mm=-420,
+            target_speed_mm_s=250,
+            flags=flags,
+            pwm_pct=78,
+        )
+        raw = pack_imu_odom(odom)
+        self.assertEqual(len(raw), 34)
+        self.assertEqual(unpack_imu_odom(raw), odom)
+
+        with self.assertRaises(ValueError):
+            unpack_imu_odom(b"\x00" * 33)
+
+        d = imu_odom_to_dict(odom)
+        self.assertIsNotNone(d)
+        assert d is not None
+        self.assertEqual(d["roll_deg"], -1.5)
+        self.assertEqual(d["pitch_deg"], 2.3)
+        self.assertEqual(d["yaw_deg"], 179.5)
+        self.assertEqual(d["az_mg"], 985)
+        self.assertEqual(d["az_g"], 0.985)
+        self.assertEqual(d["gz_dps"], 34.0)
+        self.assertEqual(d["left_vel_mm_s"], 248)
+        self.assertEqual(d["right_dist_mm"], -420)
+        self.assertTrue(d["imu_ok"])
+        self.assertTrue(d["in_curve_180"])
+        self.assertFalse(d["estop_latched"])
+        self.assertTrue(d["drive_active"])
+        self.assertEqual(d["pwm_pct"], 78)
+
+    def test_pack_all_6_commands_exact_lengths(self) -> None:
+        from uart_health import (
+            ArmHomeAction,
+            HwErrMask,
+            MsgType,
+            pack_cmd_arm_home,
+            pack_cmd_arm_move,
+            pack_cmd_drive,
+            pack_cmd_gripper,
+            pack_cmd_set_speed_cfg,
+            pack_cmd_stop,
+        )
+
+        p_drive = pack_cmd_drive(-250, max_dist_mm=1200, mode=4, flags=1)
+        self.assertEqual(len(p_drive), 6)
+        self.assertEqual(struct.unpack("<hHBB", p_drive), (-250, 1200, 4, 1))
+
+        p_stop = pack_cmd_stop(reason=1)
+        self.assertEqual(len(p_stop), 2)
+        self.assertEqual(struct.unpack("<BB", p_stop), (1, 0))
+
+        # Clamp max_pwm_pct <= 80 và cruise_speed_mm_s <= 800
+        p_cfg = pack_cmd_set_speed_cfg(cruise_speed_mm_s=950, max_pwm_pct=99, diff_ratio_x1000=1520)
+        self.assertEqual(len(p_cfg), 6)
+        self.assertEqual(struct.unpack("<HBBH", p_cfg), (800, 80, 0, 1520))
+
+        p_arm = pack_cmd_arm_move(-450, 625, -1100, speed_pct=75)
+        self.assertEqual(len(p_arm), 8)
+        self.assertEqual(struct.unpack("<hhhH", p_arm), (-450, 625, -1100, 75))
+
+        p_grip = pack_cmd_gripper(action=2, angle_deg=110)
+        self.assertEqual(len(p_grip), 2)
+        self.assertEqual(struct.unpack("<BB", p_grip), (2, 110))
+
+        p_home = pack_cmd_arm_home(action=ArmHomeAction.HOME_BASE_ONLY)
+        self.assertEqual(len(p_home), 1)
+        self.assertEqual(struct.unpack("<B", p_home), (1,))
+        self.assertEqual(int(MsgType.CMD_ARM_HOME), 0x43)
+        self.assertEqual(
+            int(HwErrMask.LIMIT_BASE | HwErrMask.LIMIT_SHLD | HwErrMask.LIMIT_ELBW | HwErrMask.HOME_TIMEOUT),
+            0x0F,
+        )
+
+    def test_uart_reporter_imu_rx_and_send_command_ack(self) -> None:
+        from uart_health import (
+            ImuOdomFlags,
+            ImuOdomPayload,
+            MsgType,
+            UartHealthReporter,
+            pack_cmd_drive,
+            pack_frame,
+            pack_imu_odom,
+        )
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        odom = ImuOdomPayload(
+            roll_deg_x10=12,
+            pitch_deg_x10=-34,
+            yaw_deg_x10=900,
+            ax_mg=10,
+            ay_mg=-20,
+            az_mg=1000,
+            gx_dps_x10=5,
+            gy_dps_x10=6,
+            gz_dps_x10=7,
+            left_vel_mm_s=260,
+            right_vel_mm_s=255,
+            left_dist_mm=1000,
+            right_dist_mm=995,
+            target_speed_mm_s=260,
+            flags=int(ImuOdomFlags.IMU_OK | ImuOdomFlags.ESTOP_LATCHED),
+            pwm_pct=65,
+        )
+        cnt = reporter.process_rx_bytes(
+            pack_frame(5, MsgType.MSG_IMU_ODOM, pack_imu_odom(odom))
+        )
+        self.assertEqual(cnt, 1)
+        st = reporter.get_status()
+        self.assertEqual(st["imu_odom"]["yaw_deg"], 90.0)
+        self.assertTrue(st["imu_odom"]["estop_latched"])
+        self.assertEqual(st["drive_config"]["cruise_speed_mm_s"], 250)
+
+        # Khi cổng chưa mở, set_drive_config vẫn lưu trên RPi để tự đồng bộ sau
+        cfg_res = reporter.set_drive_config(320, max_pwm_pct=95, diff_ratio=1.6)
+        self.assertTrue(cfg_res["ok"])
+        self.assertFalse(cfg_res["uart_sent"])
+        self.assertEqual(cfg_res["drive_config"]["cruise_speed_mm_s"], 320)
+        self.assertEqual(cfg_res["drive_config"]["max_pwm_pct"], 80)
+        self.assertEqual(cfg_res["drive_config"]["diff_ratio_x1000"], 1600)
+
+        # Gắn mock serial + bơm ACK qua thread RX giả lập
+        mock_ser = _MockSerial(auto_ack=True)
+        reporter._ser = mock_ser
+        stop_rx = threading.Event()
+
+        def _pump_rx() -> None:
+            while not stop_rx.is_set():
+                chunk = mock_ser.read(64)
+                if chunk:
+                    reporter.process_rx_bytes(chunk)
+                else:
+                    time.sleep(0.005)
+
+        rx_thread = threading.Thread(target=_pump_rx, daemon=True)
+        rx_thread.start()
+        try:
+            ack_res = reporter.send_command(
+                int(MsgType.CMD_DRIVE),
+                pack_cmd_drive(320, mode=3),
+                wait_ack=True,
+                timeout_s=0.3,
+                retries=2,
+            )
+            self.assertTrue(ack_res["ok"])
+            self.assertTrue(ack_res["sent"])
+            self.assertTrue(ack_res["ack"])
+            self.assertEqual(ack_res["ack_msg_type"], int(MsgType.CMD_DRIVE))
+        finally:
+            stop_rx.set()
+            rx_thread.join(timeout=1.0)
+
+
+@unittest.skipIf(cv2 is None, "Thiếu OpenCV trong môi trường hiện tại")
+class TestWebSensorsAndDriveLockout(unittest.TestCase):
+    """Kiểm tra HTTP /api/sensors, /api/drive/config, /api/drive/command và khóa 403 khi thi."""
+
+    @staticmethod
+    def _http_post_json(url: str, payload: dict) -> tuple[int, dict]:
+        data = json.dumps(payload).encode("utf-8")
+        req = urllib.request.Request(
+            url,
+            data=data,
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=2.0) as resp:
+                return resp.status, json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            return err.code, json.loads(err.read().decode("utf-8"))
+
+    def test_sensors_drive_config_commands_and_403_lockout(self) -> None:
+        from camera_stream import MJPEGStreamServer
+        from uart_health import (
+            EspTelemetryPayload,
+            FrameParser,
+            ImuOdomFlags,
+            ImuOdomPayload,
+            MsgType,
+            UartHealthReporter,
+            pack_esp_telemetry,
+            pack_frame,
+            pack_imu_odom,
+        )
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        mock_ser = _MockSerial(auto_ack=True)
+        reporter._ser = mock_ser
+        stop_rx = threading.Event()
+
+        def _pump_rx() -> None:
+            while not stop_rx.is_set():
+                chunk = mock_ser.read(128)
+                if chunk:
+                    reporter.process_rx_bytes(chunk)
+                else:
+                    time.sleep(0.005)
+
+        rx_thread = threading.Thread(target=_pump_rx, daemon=True)
+        rx_thread.start()
+
+        # Bơm gói IMU và Telemetry STANDBY (match_active = 0)
+        reporter.process_rx_bytes(
+            pack_frame(
+                1,
+                MsgType.MSG_IMU_ODOM,
+                pack_imu_odom(
+                    ImuOdomPayload(
+                        roll_deg_x10=25,
+                        pitch_deg_x10=-10,
+                        yaw_deg_x10=450,
+                        az_mg=1000,
+                        left_vel_mm_s=120,
+                        right_vel_mm_s=122,
+                        flags=int(ImuOdomFlags.IMU_OK),
+                        pwm_pct=40,
+                    )
+                ),
+            )
+        )
+        reporter.process_rx_bytes(
+            pack_frame(
+                2,
+                MsgType.MSG_ESP_TELEMETRY,
+                pack_esp_telemetry(EspTelemetryPayload(match_active=0, match_elapsed_s=0)),
+            )
+        )
+
+        server = MJPEGStreamServer(host="127.0.0.1", port=0, uart_reporter=reporter)
+        server.start()
+        base = f"http://127.0.0.1:{server.port}"
+        try:
+            # 1. GET /api/sensors
+            with urllib.request.urlopen(f"{base}/api/sensors", timeout=2.0) as r:
+                self.assertEqual(r.status, 200)
+                sdata = json.loads(r.read().decode("utf-8"))
+                self.assertEqual(sdata["imu_odom"]["yaw_deg"], 45.0)
+                self.assertFalse(sdata["safety"]["match_active"])
+                self.assertFalse(sdata["safety"]["controls_locked"])
+                self.assertEqual(sdata["drive_config"]["diff_ratio_x1000"], 1520)
+
+            # 2. POST /api/drive/config -> clamp max_pwm_pct <= 80
+            code, cfg_res = self._http_post_json(
+                f"{base}/api/drive/config",
+                {"cruise_speed_mm_s": 340, "max_pwm_pct": 95, "diff_ratio": 1.65},
+            )
+            self.assertEqual(code, 200)
+            self.assertTrue(cfg_res["ok"])
+            self.assertTrue(cfg_res["uart_sent"])
+            self.assertTrue(cfg_res["ack"])
+            self.assertEqual(cfg_res["drive_config"]["cruise_speed_mm_s"], 340)
+            self.assertEqual(cfg_res["drive_config"]["max_pwm_pct"], 80)
+            self.assertEqual(cfg_res["drive_config"]["diff_ratio_x1000"], 1650)
+
+            # Từ chối speed > 800
+            code_bad, _ = self._http_post_json(
+                f"{base}/api/drive/config",
+                {"cruise_speed_mm_s": 900, "max_pwm_pct": 80},
+            )
+            self.assertEqual(code_bad, 400)
+
+            # 3. POST /api/drive/command (forward, stop, soft_estop)
+            for act in ("forward", "stop", "soft_estop"):
+                code_cmd, cmd_res = self._http_post_json(
+                    f"{base}/api/drive/command",
+                    {"action": act, "speed_mm_s": 300},
+                )
+                self.assertEqual(code_cmd, 200)
+                self.assertTrue(cmd_res["ok"])
+                self.assertTrue(cmd_res["ack"])
+
+            # Kiểm tra khung bytes thực gửi có CMD_SET_SPEED_CFG, CMD_DRIVE, CMD_STOP
+            parser = FrameParser()
+            sent_msgs = []
+            for raw in mock_ser.written_frames:
+                for _seq, mtype, payload in parser.feed(raw):
+                    sent_msgs.append((mtype, payload))
+            msg_types = [m for m, _p in sent_msgs]
+            self.assertIn(int(MsgType.CMD_SET_SPEED_CFG), msg_types)
+            self.assertIn(int(MsgType.CMD_DRIVE), msg_types)
+            self.assertIn(int(MsgType.CMD_STOP), msg_types)
+
+            # 4. Chuyển sang RUNNING (match_active = 1) -> mọi lệnh web trả 403
+            reporter.process_rx_bytes(
+                pack_frame(
+                    3,
+                    MsgType.MSG_ESP_TELEMETRY,
+                    pack_esp_telemetry(EspTelemetryPayload(match_active=1, match_elapsed_s=15)),
+                )
+            )
+            code_lock1, lock1 = self._http_post_json(
+                f"{base}/api/drive/config",
+                {"cruise_speed_mm_s": 200, "max_pwm_pct": 70},
+            )
+            self.assertEqual(code_lock1, 403)
+            self.assertFalse(lock1["ok"])
+            self.assertTrue(lock1["match_active"])
+
+            for act in ("forward", "reverse", "stop", "soft_estop", "clear_estop"):
+                code_lock2, lock2 = self._http_post_json(
+                    f"{base}/api/drive/command",
+                    {"action": act},
+                )
+                self.assertEqual(code_lock2, 403)
+                self.assertFalse(lock2["ok"])
+        finally:
+            stop_rx.set()
+            rx_thread.join(timeout=1.0)
+            server.stop()
+
+    def test_git_status_and_sync_403_lockout(self) -> None:
+        from camera_stream import MJPEGStreamServer
+        from uart_health import EspTelemetryPayload, MsgType, UartHealthReporter, pack_esp_telemetry, pack_frame
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        sync_calls: list[dict] = []
+
+        def fake_git_status() -> dict:
+            return {
+                "is_git_repo": True,
+                "branch": "main",
+                "commit": "abcdef1234567890",
+                "commit_short": "abcdef1",
+                "subject": "test commit",
+                "remote_url": "https://github.com/example/robot-harvester.git",
+                "repo_dir": "/home/admin/robot_harvester",
+            }
+
+        def fake_git_sync(body: dict) -> dict:
+            sync_calls.append(dict(body))
+            return {
+                "ok": True,
+                "http_status": 200,
+                "updated": True,
+                "restarting": False,
+                "message": "Đã cập nhật code từ GitHub.",
+                "git_status": fake_git_status(),
+            }
+
+        reporter.process_rx_bytes(
+            pack_frame(
+                1,
+                MsgType.MSG_ESP_TELEMETRY,
+                pack_esp_telemetry(EspTelemetryPayload(match_active=0, match_elapsed_s=0)),
+            )
+        )
+
+        server = MJPEGStreamServer(
+            host="127.0.0.1",
+            port=0,
+            uart_reporter=reporter,
+            git_status_provider=fake_git_status,
+            git_sync_handler=fake_git_sync,
+        )
+        server.start()
+        base = f"http://127.0.0.1:{server.port}"
+        try:
+            # 1. GET /api/system/git-status -> 200
+            with urllib.request.urlopen(f"{base}/api/system/git-status", timeout=2.0) as r:
+                self.assertEqual(r.status, 200)
+                gdata = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(gdata["is_git_repo"])
+                self.assertEqual(gdata["branch"], "main")
+                self.assertEqual(gdata["commit_short"], "abcdef1")
+
+            # 2. POST /api/system/git-sync khi STANDBY -> 200 & gọi callback
+            code, sres = self._http_post_json(
+                f"{base}/api/system/git-sync",
+                {"branch": "main"},
+            )
+            self.assertEqual(code, 200)
+            self.assertTrue(sres["ok"])
+            self.assertTrue(sres["updated"])
+            self.assertNotIn("http_status", sres)
+            self.assertEqual(len(sync_calls), 1)
+            self.assertEqual(sync_calls[0], {"branch": "main"})
+
+            # 3. POST /api/system/git-sync khi RUNNING (match_active == 1) -> 403 & KHÔNG gọi callback
+            reporter.process_rx_bytes(
+                pack_frame(
+                    2,
+                    MsgType.MSG_ESP_TELEMETRY,
+                    pack_esp_telemetry(EspTelemetryPayload(match_active=1, match_elapsed_s=20)),
+                )
+            )
+            code_lock, lock_res = self._http_post_json(
+                f"{base}/api/system/git-sync",
+                {"branch": "main"},
+            )
+            self.assertEqual(code_lock, 403)
+            self.assertFalse(lock_res["ok"])
+            self.assertTrue(lock_res["match_active"])
+            self.assertEqual(len(sync_calls), 1)
+        finally:
+            server.stop()
+
+
+if __name__ == "__main__":
+    unittest.main()

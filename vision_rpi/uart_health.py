@@ -1,0 +1,920 @@
+"""Giao thức UART1 nhị phân (RPi 4B <-> ESP32-S3).
+
+Tuân thủ tuyệt đối Gate 1 SSOT tại `docs/uart_protocol.md`:
+- Khung nhị phân: SOF (0xAA 0x55) + SEQ + MSG_TYPE + LEN + PAYLOAD (<= 64B) + CRC16-CCITT-FALSE (<H).
+- An toàn khi chưa cắm cổng UART / chưa cài `pyserial` (non-crashing, tự thử mở lại mỗi 3.0s).
+- Không ghi đĩa khi vận hành để giảm hao mòn thẻ MicroSD.
+"""
+
+from __future__ import annotations
+
+import struct
+import threading
+import time
+from dataclasses import asdict, dataclass
+from enum import IntEnum, IntFlag
+from typing import Any, Callable, Optional
+
+try:
+    import serial  # type: ignore
+except ImportError:
+    serial = None
+
+from vision_config import (
+    CAM_RECONNECT_INTERVAL_S,
+    UART_BAUDRATE,
+    UART_DEFAULT_PORT,
+    UART_HEALTH_INTERVAL_S,
+)
+
+SOF: bytes = b"\xAA\x55"
+MAX_PAYLOAD_LEN: int = 64
+UART_TIMEOUT_S: float = 3.0
+
+_VISION_HEALTH_STRUCT = struct.Struct("<BBHHBBBBH")  # 12 bytes
+_ESP_TELEMETRY_STRUCT = struct.Struct("<BHBhhh")  # 10 bytes
+_IMU_ODOM_STRUCT = struct.Struct("<hhhhhhhhhhhiiHBB")  # 34 bytes
+_ACK_STRUCT = struct.Struct("<BB")
+
+_CMD_DRIVE_STRUCT = struct.Struct("<hHBB")  # 6 bytes
+_CMD_STOP_STRUCT = struct.Struct("<BB")  # 2 bytes
+_CMD_SET_SPEED_CFG_STRUCT = struct.Struct("<HBBH")  # 6 bytes
+_CMD_ARM_MOVE_STRUCT = struct.Struct("<hhhH")  # 8 bytes
+_CMD_GRIPPER_STRUCT = struct.Struct("<BB")  # 2 bytes
+_CMD_ARM_HOME_STRUCT = struct.Struct("<B")  # 1 byte
+
+DEFAULT_CRUISE_SPEED_MM_S: int = 250
+MAX_CRUISE_SPEED_MM_S: int = 800
+MAX_SAFE_PWM_PCT: int = 80
+DEFAULT_DIFF_RATIO_X1000: int = 1520
+
+
+class CamStatus(IntEnum):
+    """Trạng thái sức khỏe từng camera."""
+
+    INIT = 0
+    OK = 1
+    UNSTABLE = 2
+    FAIL = 3
+
+
+class FsmState(IntEnum):
+    """Trạng thái máy trạng thái Look-then-Move."""
+
+    BOOT = 0
+    READY = 1
+    CRUISE = 2
+    STOP_AT_TREE = 3
+    VISION_IK = 4
+    PICK_DEPOSIT = 5
+    CUTOFF_RETURN = 6
+    DONE = 7
+    FAULT = 255
+
+
+class VisionFlags(IntFlag):
+    """Bitmask cờ cảnh báo thị giác trong `MSG_VISION_HEALTH`."""
+
+    NONE = 0x00
+    CAM_MAIN_ERR = 0x01
+    CAM_QR_ERR = 0x02
+    CAM_MAIN_UNSTABLE = 0x04
+    CAM_QR_UNSTABLE = 0x08
+    STREAM_ACTIVE = 0x10
+
+
+class ImuOdomFlags(IntFlag):
+    """Bitmask cờ trạng thái IMU/Odom/An toàn trong `0x22 MSG_IMU_ODOM`."""
+
+    NONE = 0x00
+    IMU_OK = 0x01
+    IN_CURVE_180 = 0x02
+    ESTOP_LATCHED = 0x04
+    DRIVE_ACTIVE = 0x08
+
+
+class MsgType(IntEnum):
+    """Mã loại bản tin UART1."""
+
+    MSG_ACK = 0x01
+    MSG_NACK = 0x02
+    MSG_HEARTBEAT = 0x10
+    MSG_VISION_HEALTH = 0x11
+    MSG_ESP_TELEMETRY = 0x21
+    MSG_IMU_ODOM = 0x22
+    CMD_DRIVE = 0x30
+    CMD_STOP = 0x31
+    CMD_SET_SPEED_CFG = 0x32
+    CMD_ARM_MOVE = 0x40
+    CMD_GRIPPER = 0x41
+    CMD_ARM_HOME = 0x43
+
+
+class HwErrMask(IntFlag):
+    """Bitmask lỗi phần cứng 0x21 MSG_ESP_TELEMETRY (3x KW12-3 + Homing + I2C0)."""
+
+    NONE = 0x00
+    LIMIT_BASE = 0x01
+    LIMIT_SHLD = 0x02
+    LIMIT_ELBW = 0x04
+    HOME_TIMEOUT = 0x08
+    I2C_BUS = 0x10
+
+
+class ArmHomeAction(IntEnum):
+    """Hành động lệnh 0x43 CMD_ARM_HOME."""
+
+    HOME_ALL_AND_FOLD = 0
+    HOME_BASE_ONLY = 1
+    HOME_SHLD_ONLY = 2
+    HOME_ELBW_ONLY = 3
+    FOLD_ONLY = 4
+
+
+def crc16_ccitt(data: bytes) -> int:
+    """Tính CRC-16/CCITT-FALSE (poly=0x1021, init=0xFFFF, xorout=0x0000).
+
+    Vector kiểm chuẩn: `crc16_ccitt(b"123456789") == 0x29B1`.
+    """
+    crc = 0xFFFF
+    for byte in data:
+        crc ^= byte << 8
+        for _ in range(8):
+            if crc & 0x8000:
+                crc = ((crc << 1) ^ 0x1021) & 0xFFFF
+            else:
+                crc = (crc << 1) & 0xFFFF
+    return crc
+
+
+def pack_frame(seq: int, msg_type: int, payload: bytes = b"") -> bytes:
+    """Đóng gói 1 khung bản tin nhị phân theo `docs/uart_protocol.md`."""
+    payload_bytes = bytes(payload)
+    length = len(payload_bytes)
+    if length > MAX_PAYLOAD_LEN:
+        raise ValueError(f"Payload quá dài ({length} > {MAX_PAYLOAD_LEN} bytes).")
+    body = struct.pack("<BBB", seq & 0xFF, int(msg_type) & 0xFF, length) + payload_bytes
+    crc = crc16_ccitt(body)
+    return SOF + body + struct.pack("<H", crc)
+
+
+class FrameParser:
+    """Bộ tách khung nhị phân chống nhiễu theo từng byte hoặc chunk."""
+
+    def __init__(self, max_buffer_bytes: int = 4096) -> None:
+        self._buf = bytearray()
+        self._max_buffer_bytes = max_buffer_bytes
+        self.crc_err_count: int = 0
+        self.len_err_count: int = 0
+
+    def reset(self) -> None:
+        self._buf.clear()
+
+    def feed(self, data: bytes) -> list[tuple[int, int, bytes]]:
+        """Nạp thêm dữ liệu nhận được và trả về list `(seq, msg_type, payload)` hợp lệ."""
+        if not data:
+            return []
+        self._buf.extend(data)
+        if len(self._buf) > self._max_buffer_bytes:
+            # Giữ phần đuôi mới nhất nếu luồng rác làm tràn bộ đệm
+            del self._buf[: len(self._buf) - self._max_buffer_bytes]
+
+        frames: list[tuple[int, int, bytes]] = []
+        while True:
+            sof_idx = self._buf.find(SOF)
+            if sof_idx < 0:
+                # Giữ lại 1 byte cuối nếu là 0xAA phòng trường hợp 0x55 tới ở chunk sau
+                if self._buf.endswith(SOF[:1]):
+                    del self._buf[:-1]
+                else:
+                    self._buf.clear()
+                break
+
+            if sof_idx > 0:
+                del self._buf[:sof_idx]
+
+            # Cần tối thiểu 5 byte đầu (SOF0, SOF1, SEQ, MSG_TYPE, LEN)
+            if len(self._buf) < 5:
+                break
+
+            seq = self._buf[2]
+            msg_type = self._buf[3]
+            length = self._buf[4]
+            if length > MAX_PAYLOAD_LEN:
+                self.len_err_count += 1
+                # Bỏ SOF0 hiện tại để tiếp tục dò SOF hợp lệ phía sau
+                del self._buf[:1]
+                continue
+
+            total_len = 7 + length
+            if len(self._buf) < total_len:
+                break
+
+            body = bytes(self._buf[2 : 5 + length])
+            rx_crc = struct.unpack_from("<H", self._buf, 5 + length)[0]
+            calc_crc = crc16_ccitt(body)
+            if rx_crc != calc_crc:
+                self.crc_err_count += 1
+                del self._buf[:1]
+                continue
+
+            payload = bytes(self._buf[5 : 5 + length])
+            frames.append((seq, msg_type, payload))
+            del self._buf[:total_len]
+
+        return frames
+
+
+@dataclass(frozen=True)
+class VisionHealthPayload:
+    """Payload 12 bytes cho `0x11 MSG_VISION_HEALTH` (`<BBHHBBBBH`)."""
+
+    cam_main_status: int = int(CamStatus.INIT)
+    cam_qr_status: int = int(CamStatus.INIT)
+    cam_main_fps_x10: int = 0
+    cam_qr_fps_x10: int = 0
+    tag_count: int = 0
+    qr_tree_id: int = 0
+    fsm_state: int = int(FsmState.BOOT)
+    vision_flags: int = 0
+    uptime_s: int = 0
+
+
+def _clamp_u8(val: int) -> int:
+    return max(0, min(255, int(val)))
+
+
+def _clamp_u16(val: int) -> int:
+    return max(0, min(65535, int(val)))
+
+
+def _clamp_i16(val: int) -> int:
+    return max(-32768, min(32767, int(val)))
+
+
+def _clamp_i32(val: int) -> int:
+    return max(-2147483648, min(2147483647, int(val)))
+
+
+def pack_vision_health(health: VisionHealthPayload) -> bytes:
+    """Đóng gói `VisionHealthPayload` thành 12 bytes `<BBHHBBBBH`."""
+    return _VISION_HEALTH_STRUCT.pack(
+        _clamp_u8(health.cam_main_status),
+        _clamp_u8(health.cam_qr_status),
+        _clamp_u16(health.cam_main_fps_x10),
+        _clamp_u16(health.cam_qr_fps_x10),
+        _clamp_u8(health.tag_count),
+        _clamp_u8(health.qr_tree_id),
+        _clamp_u8(health.fsm_state),
+        _clamp_u8(health.vision_flags),
+        _clamp_u16(health.uptime_s),
+    )
+
+
+def unpack_vision_health(data: bytes) -> VisionHealthPayload:
+    """Giải mã 12 bytes `<BBHHBBBBH` thành `VisionHealthPayload`."""
+    if len(data) != _VISION_HEALTH_STRUCT.size:
+        raise ValueError(
+            f"MSG_VISION_HEALTH phải dài {_VISION_HEALTH_STRUCT.size} bytes, nhận {len(data)} bytes."
+        )
+    vals = _VISION_HEALTH_STRUCT.unpack(data)
+    return VisionHealthPayload(*vals)
+
+
+@dataclass(frozen=True)
+class EspTelemetryPayload:
+    """Payload 10 bytes cho `0x21 MSG_ESP_TELEMETRY` (`<BHBhhh`)."""
+
+    match_active: int = 0
+    match_elapsed_s: int = 0
+    hw_err_mask: int = 0
+    arm_base_deg_x10: int = 0
+    arm_sh_deg_x10: int = 0
+    arm_el_deg_x10: int = 0
+
+
+def pack_esp_telemetry(telem: EspTelemetryPayload) -> bytes:
+    """Đóng gói `EspTelemetryPayload` thành 10 bytes `<BHBhhh`."""
+    return _ESP_TELEMETRY_STRUCT.pack(
+        _clamp_u8(telem.match_active),
+        _clamp_u16(telem.match_elapsed_s),
+        _clamp_u8(telem.hw_err_mask),
+        int(telem.arm_base_deg_x10),
+        int(telem.arm_sh_deg_x10),
+        int(telem.arm_el_deg_x10),
+    )
+
+
+def unpack_esp_telemetry(data: bytes) -> EspTelemetryPayload:
+    """Giải mã 10 bytes `<BHBhhh` thành `EspTelemetryPayload`."""
+    if len(data) != _ESP_TELEMETRY_STRUCT.size:
+        raise ValueError(
+            f"MSG_ESP_TELEMETRY phải dài {_ESP_TELEMETRY_STRUCT.size} bytes, nhận {len(data)} bytes."
+        )
+    vals = _ESP_TELEMETRY_STRUCT.unpack(data)
+    return EspTelemetryPayload(*vals)
+
+
+@dataclass(frozen=True)
+class ImuOdomPayload:
+    """Payload 34 bytes cho `0x22 MSG_IMU_ODOM` (`<hhhhhhhhhhhiiHBB`)."""
+
+    roll_deg_x10: int = 0
+    pitch_deg_x10: int = 0
+    yaw_deg_x10: int = 0
+    ax_mg: int = 0
+    ay_mg: int = 0
+    az_mg: int = 0
+    gx_dps_x10: int = 0
+    gy_dps_x10: int = 0
+    gz_dps_x10: int = 0
+    left_vel_mm_s: int = 0
+    right_vel_mm_s: int = 0
+    left_dist_mm: int = 0
+    right_dist_mm: int = 0
+    target_speed_mm_s: int = 0
+    flags: int = 0
+    pwm_pct: int = 0
+
+
+def pack_imu_odom(odom: ImuOdomPayload) -> bytes:
+    """Đóng gói `ImuOdomPayload` thành 34 bytes `<hhhhhhhhhhhiiHBB`."""
+    return _IMU_ODOM_STRUCT.pack(
+        _clamp_i16(odom.roll_deg_x10),
+        _clamp_i16(odom.pitch_deg_x10),
+        _clamp_i16(odom.yaw_deg_x10),
+        _clamp_i16(odom.ax_mg),
+        _clamp_i16(odom.ay_mg),
+        _clamp_i16(odom.az_mg),
+        _clamp_i16(odom.gx_dps_x10),
+        _clamp_i16(odom.gy_dps_x10),
+        _clamp_i16(odom.gz_dps_x10),
+        _clamp_i16(odom.left_vel_mm_s),
+        _clamp_i16(odom.right_vel_mm_s),
+        _clamp_i32(odom.left_dist_mm),
+        _clamp_i32(odom.right_dist_mm),
+        _clamp_u16(odom.target_speed_mm_s),
+        _clamp_u8(odom.flags),
+        max(0, min(MAX_SAFE_PWM_PCT, int(odom.pwm_pct))),
+    )
+
+
+def unpack_imu_odom(data: bytes) -> ImuOdomPayload:
+    """Giải mã 34 bytes `<hhhhhhhhhhhiiHBB` thành `ImuOdomPayload`."""
+    if len(data) != _IMU_ODOM_STRUCT.size:
+        raise ValueError(
+            f"MSG_IMU_ODOM phải dài {_IMU_ODOM_STRUCT.size} bytes, nhận {len(data)} bytes."
+        )
+    vals = _IMU_ODOM_STRUCT.unpack(data)
+    return ImuOdomPayload(*vals)
+
+
+def imu_odom_to_dict(odom: Optional[ImuOdomPayload]) -> Optional[dict[str, Any]]:
+    """Quy đổi `ImuOdomPayload` sang dict JSON (độ, g/mg, dps, mm/s, mm, cờ an toàn)."""
+    if odom is None:
+        return None
+    flags = int(odom.flags)
+    return {
+        "roll_deg": round(float(odom.roll_deg_x10) / 10.0, 1),
+        "pitch_deg": round(float(odom.pitch_deg_x10) / 10.0, 1),
+        "yaw_deg": round(float(odom.yaw_deg_x10) / 10.0, 1),
+        "ax_mg": int(odom.ax_mg),
+        "ay_mg": int(odom.ay_mg),
+        "az_mg": int(odom.az_mg),
+        "ax_g": round(float(odom.ax_mg) / 1000.0, 3),
+        "ay_g": round(float(odom.ay_mg) / 1000.0, 3),
+        "az_g": round(float(odom.az_mg) / 1000.0, 3),
+        "gx_dps": round(float(odom.gx_dps_x10) / 10.0, 1),
+        "gy_dps": round(float(odom.gy_dps_x10) / 10.0, 1),
+        "gz_dps": round(float(odom.gz_dps_x10) / 10.0, 1),
+        "left_vel_mm_s": int(odom.left_vel_mm_s),
+        "right_vel_mm_s": int(odom.right_vel_mm_s),
+        "left_dist_mm": int(odom.left_dist_mm),
+        "right_dist_mm": int(odom.right_dist_mm),
+        "target_speed_mm_s": int(odom.target_speed_mm_s),
+        "flags": flags,
+        "pwm_pct": int(odom.pwm_pct),
+        "imu_ok": bool(flags & int(ImuOdomFlags.IMU_OK)),
+        "in_curve_180": bool(flags & int(ImuOdomFlags.IN_CURVE_180)),
+        "estop_latched": bool(flags & int(ImuOdomFlags.ESTOP_LATCHED)),
+        "drive_active": bool(flags & int(ImuOdomFlags.DRIVE_ACTIVE)),
+    }
+
+
+def pack_cmd_drive(
+    speed_mm_s: int,
+    max_dist_mm: int = 0,
+    mode: int = 1,
+    flags: int = 1,
+) -> bytes:
+    """Đóng gói lệnh `0x30 CMD_DRIVE` (6 bytes `<hHBB`)."""
+    return _CMD_DRIVE_STRUCT.pack(
+        _clamp_i16(speed_mm_s),
+        _clamp_u16(max_dist_mm),
+        _clamp_u8(mode),
+        _clamp_u8(flags),
+    )
+
+
+def pack_cmd_stop(reason: int = 0, reserved: int = 0) -> bytes:
+    """Đóng gói lệnh `0x31 CMD_STOP` (2 bytes `<BB`)."""
+    return _CMD_STOP_STRUCT.pack(_clamp_u8(reason), _clamp_u8(reserved))
+
+
+def pack_cmd_set_speed_cfg(
+    cruise_speed_mm_s: int,
+    max_pwm_pct: int = MAX_SAFE_PWM_PCT,
+    diff_ratio_x1000: int = DEFAULT_DIFF_RATIO_X1000,
+    reserved: int = 0,
+) -> bytes:
+    """Đóng gói lệnh `0x32 CMD_SET_SPEED_CFG` (6 bytes `<HBBH`), khóa cứng PWM <= 80%."""
+    speed = max(0, min(MAX_CRUISE_SPEED_MM_S, int(cruise_speed_mm_s)))
+    pwm = max(0, min(MAX_SAFE_PWM_PCT, int(max_pwm_pct)))
+    ratio = _clamp_u16(diff_ratio_x1000)
+    return _CMD_SET_SPEED_CFG_STRUCT.pack(speed, pwm, _clamp_u8(reserved), ratio)
+
+
+def pack_cmd_arm_move(
+    base_deg_x10: int,
+    sh_deg_x10: int,
+    el_deg_x10: int,
+    speed_pct: int = 60,
+) -> bytes:
+    """Đóng gói lệnh `0x40 CMD_ARM_MOVE` (8 bytes `<hhhH`)."""
+    return _CMD_ARM_MOVE_STRUCT.pack(
+        _clamp_i16(base_deg_x10),
+        _clamp_i16(sh_deg_x10),
+        _clamp_i16(el_deg_x10),
+        max(0, min(100, int(speed_pct))),
+    )
+
+
+def pack_cmd_gripper(action: int = 0, angle_deg: int = 90) -> bytes:
+    """Đóng gói lệnh `0x41 CMD_GRIPPER` (2 bytes `<BB`)."""
+    return _CMD_GRIPPER_STRUCT.pack(
+        _clamp_u8(action),
+        max(0, min(180, int(angle_deg))),
+    )
+
+
+def pack_cmd_arm_home(action: int = 0) -> bytes:
+    """Đóng gói lệnh `0x43 CMD_ARM_HOME` (1 byte `<B`)."""
+    return _CMD_ARM_HOME_STRUCT.pack(_clamp_u8(action))
+
+
+class UartHealthReporter:
+    """Luồng daemon gửi `0x11 MSG_VISION_HEALTH` & nhận `0x21 MSG_ESP_TELEMETRY` qua UART1."""
+
+    def __init__(
+        self,
+        port: str = UART_DEFAULT_PORT,
+        baudrate: int = UART_BAUDRATE,
+        health_provider: Optional[Callable[[], VisionHealthPayload]] = None,
+        health_interval_s: float = UART_HEALTH_INTERVAL_S,
+        timeout_s: float = UART_TIMEOUT_S,
+        reconnect_interval_s: float = CAM_RECONNECT_INTERVAL_S,
+    ) -> None:
+        self.port = str(port)
+        self.baudrate = int(baudrate)
+        self.health_provider = health_provider
+        self.health_interval_s = float(health_interval_s)
+        self.timeout_s = float(timeout_s)
+        self.reconnect_interval_s = float(reconnect_interval_s)
+
+        self._lock = threading.Lock()
+        self._tx_lock = threading.Lock()
+        self._ack_cond = threading.Condition(self._lock)
+        self._stop_event = threading.Event()
+        self._wake_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+        self._ser: Any = None
+        self._parser = FrameParser()
+        self._seq: int = 0
+        self._last_open_attempt: float = 0.0
+        self._last_tx_time: float = 0.0
+        self._last_sent_sig: Optional[tuple[int, int, int]] = None
+        self._last_rx_monotonic: Optional[float] = None
+        self._uart_ever_connected: bool = False
+        self._esp_telemetry: Optional[EspTelemetryPayload] = None
+        self._latest_imu_odom: Optional[ImuOdomPayload] = None
+        self._drive_config: dict[str, Any] = {
+            "cruise_speed_mm_s": DEFAULT_CRUISE_SPEED_MM_S,
+            "max_pwm_pct": MAX_SAFE_PWM_PCT,
+            "diff_ratio_x1000": DEFAULT_DIFF_RATIO_X1000,
+            "diff_ratio": round(DEFAULT_DIFF_RATIO_X1000 / 1000.0, 3),
+        }
+        self._drive_cfg_dirty: bool = False
+        self._last_cfg_sync_attempt: float = 0.0
+        self._pending_cfg_seqs: set[int] = set()
+        self._ack_results: dict[int, tuple[bool, int]] = {}
+        self._tx_count: int = 0
+        self._rx_count: int = 0
+        self._last_error: Optional[str] = (
+            None if serial is not None else "Chưa cài thư viện pyserial."
+        )
+
+    def start(self) -> None:
+        """Khởi động daemon thread UART1 (an toàn ngay cả khi chưa cắm cổng)."""
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(
+            target=self._run_loop,
+            name="uart1-health-reporter",
+            daemon=True,
+        )
+        self._thread.start()
+
+    def stop(self) -> None:
+        """Dừng luồng UART1 và đóng cổng serial an toàn."""
+        self._stop_event.set()
+        self._wake_event.set()
+        with self._ack_cond:
+            self._ack_cond.notify_all()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+            self._thread = None
+        self._close_port()
+
+    def notify_state_change(self) -> None:
+        """Đánh thức luồng để gửi ngay `MSG_VISION_HEALTH` khi trạng thái camera đổi."""
+        self._wake_event.set()
+
+    def _close_port(self) -> None:
+        with self._lock:
+            ser = self._ser
+            self._ser = None
+        if ser is not None:
+            try:
+                ser.close()
+            except Exception:
+                pass
+
+    def _try_open_port(self, now: float) -> None:
+        if serial is None:
+            return
+        if self._ser is not None:
+            return
+        if (now - self._last_open_attempt) < self.reconnect_interval_s:
+            return
+        self._last_open_attempt = now
+        try:
+            ser = serial.Serial(
+                port=self.port,
+                baudrate=self.baudrate,
+                bytesize=serial.EIGHTBITS,
+                parity=serial.PARITY_NONE,
+                stopbits=serial.STOPBITS_ONE,
+                timeout=0.05,
+                write_timeout=0.2,
+            )
+            with self._lock:
+                self._ser = ser
+                self._last_error = None
+                self._parser.reset()
+            print(
+                f"[UART1] Đã mở cổng {self.port} @ {self.baudrate} bps.",
+                flush=True,
+            )
+        except Exception as exc:
+            with self._lock:
+                self._last_error = str(exc)
+
+    def _write_frame_with_seq(
+        self,
+        msg_type: int,
+        payload: bytes,
+        track_cfg_seq: bool = False,
+    ) -> Optional[int]:
+        """Đóng gói và gửi 1 khung nhị phân thread-safe, trả về `seq` nếu ghi thành công."""
+        with self._tx_lock:
+            with self._lock:
+                ser = self._ser
+                if ser is None:
+                    return None
+                seq = self._seq
+                self._seq = (self._seq + 1) & 0xFF
+                self._ack_results.pop(seq, None)
+                if track_cfg_seq:
+                    self._pending_cfg_seqs.add(seq)
+            frame = pack_frame(seq, msg_type, payload)
+            try:
+                ser.write(frame)
+                with self._lock:
+                    self._tx_count += 1
+                return seq
+            except Exception as exc:
+                with self._lock:
+                    self._last_error = str(exc)
+                    self._pending_cfg_seqs.discard(seq)
+                self._close_port()
+                return None
+
+    def _write_frame(self, msg_type: int, payload: bytes) -> bool:
+        return self._write_frame_with_seq(msg_type, payload) is not None
+
+    def send_command(
+        self,
+        msg_type: int,
+        payload: bytes,
+        wait_ack: bool = True,
+        timeout_s: float = 0.1,
+        retries: int = 3,
+    ) -> dict[str, Any]:
+        """Gửi lệnh điều khiển tới ESP32 qua UART1 với cơ chế chờ ACK & retry."""
+        max_attempts = max(1, int(retries))
+        last_seq: Optional[int] = None
+        last_err: Optional[str] = None
+        any_sent = False
+
+        for attempt in range(1, max_attempts + 1):
+            seq = self._write_frame_with_seq(
+                msg_type,
+                payload,
+                track_cfg_seq=(int(msg_type) == int(MsgType.CMD_SET_SPEED_CFG)),
+            )
+            if seq is None:
+                return {
+                    "ok": False,
+                    "sent": any_sent,
+                    "ack": False,
+                    "seq": last_seq,
+                    "attempts": attempt - 1 if any_sent else 0,
+                    "error": self._last_error or "Cổng UART1 chưa mở.",
+                }
+            any_sent = True
+            last_seq = seq
+            if not wait_ack:
+                return {
+                    "ok": True,
+                    "sent": True,
+                    "ack": None,
+                    "seq": seq,
+                    "attempts": attempt,
+                    "error": None,
+                }
+
+            deadline = time.monotonic() + max(0.01, float(timeout_s))
+            with self._ack_cond:
+                while seq not in self._ack_results and not self._stop_event.is_set():
+                    remaining = deadline - time.monotonic()
+                    if remaining <= 0:
+                        break
+                    self._ack_cond.wait(timeout=remaining)
+                ack_info = self._ack_results.pop(seq, None)
+
+            if ack_info is not None:
+                is_ack, code = ack_info
+                if is_ack:
+                    return {
+                        "ok": True,
+                        "sent": True,
+                        "ack": True,
+                        "seq": seq,
+                        "ack_msg_type": int(code),
+                        "attempts": attempt,
+                        "error": None,
+                    }
+                last_err = f"ESP32 trả NACK (err_code={int(code)})"
+            else:
+                last_err = "Timeout chờ ACK từ ESP32"
+
+        return {
+            "ok": False,
+            "sent": any_sent,
+            "ack": False,
+            "seq": last_seq,
+            "attempts": max_attempts,
+            "error": last_err or "Không nhận được ACK từ ESP32.",
+        }
+
+    def get_drive_config(self) -> dict[str, Any]:
+        """Trả về bản sao cấu hình vận tốc 2 bánh sau đang lưu trên RPi."""
+        with self._lock:
+            return dict(self._drive_config)
+
+    def is_match_active(self) -> bool:
+        """Kiểm tra trận đấu đang chạy (`match_active == 1`) từ telemetry ESP32."""
+        with self._lock:
+            return self._esp_telemetry is not None and bool(self._esp_telemetry.match_active)
+
+    def set_drive_config(
+        self,
+        cruise_speed_mm_s: int,
+        max_pwm_pct: int = MAX_SAFE_PWM_PCT,
+        diff_ratio_x1000: Optional[int] = None,
+        diff_ratio: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Lưu cấu hình vận tốc 2 bánh sau & đồng bộ `CMD_SET_SPEED_CFG` xuống ESP32."""
+        speed = max(0, min(MAX_CRUISE_SPEED_MM_S, int(round(float(cruise_speed_mm_s)))))
+        pwm = max(0, min(MAX_SAFE_PWM_PCT, int(round(float(max_pwm_pct)))))
+        with self._lock:
+            cur_ratio = int(self._drive_config["diff_ratio_x1000"])
+        if diff_ratio_x1000 is not None:
+            ratio_x1000 = max(500, min(5000, int(round(float(diff_ratio_x1000)))))
+        elif diff_ratio is not None:
+            ratio_x1000 = max(500, min(5000, int(round(float(diff_ratio) * 1000.0))))
+        else:
+            ratio_x1000 = cur_ratio
+
+        new_cfg = {
+            "cruise_speed_mm_s": speed,
+            "max_pwm_pct": pwm,
+            "diff_ratio_x1000": ratio_x1000,
+            "diff_ratio": round(ratio_x1000 / 1000.0, 3),
+        }
+        with self._lock:
+            self._drive_config = dict(new_cfg)
+            self._drive_cfg_dirty = True
+
+        payload = pack_cmd_set_speed_cfg(speed, pwm, ratio_x1000)
+        res = self.send_command(
+            int(MsgType.CMD_SET_SPEED_CFG),
+            payload,
+            wait_ack=True,
+            timeout_s=0.1,
+            retries=3,
+        )
+        if res.get("sent") and res.get("ack"):
+            with self._lock:
+                self._drive_cfg_dirty = False
+        return {
+            "ok": True,
+            "drive_config": dict(new_cfg),
+            "uart_sent": bool(res.get("sent", False)),
+            "ack": bool(res.get("ack", False)),
+            "uart_result": res,
+        }
+
+    def send_drive_action(
+        self,
+        action: str,
+        speed_mm_s: Optional[int] = None,
+        max_dist_mm: int = 0,
+        use_imu_diff: bool = True,
+    ) -> dict[str, Any]:
+        """Gửi lệnh chạy thử tiến/lùi/dừng hoặc E-Stop mềm tới ESP32."""
+        act = str(action).strip().lower()
+        with self._lock:
+            default_speed = int(self._drive_config["cruise_speed_mm_s"])
+
+        if act in ("forward", "reverse"):
+            spd = default_speed if speed_mm_s is None else abs(int(round(float(speed_mm_s))))
+            spd = max(0, min(MAX_CRUISE_SPEED_MM_S, spd))
+            signed_spd = spd if act == "forward" else -spd
+            mode = 3 if act == "forward" else 4
+            flags = 1 if use_imu_diff else 0
+            msg_type = int(MsgType.CMD_DRIVE)
+            payload = pack_cmd_drive(signed_spd, max_dist_mm=max_dist_mm, mode=mode, flags=flags)
+        elif act == "stop":
+            msg_type = int(MsgType.CMD_STOP)
+            payload = pack_cmd_stop(reason=0)
+        elif act == "soft_estop":
+            msg_type = int(MsgType.CMD_STOP)
+            payload = pack_cmd_stop(reason=1)
+        elif act == "clear_estop":
+            msg_type = int(MsgType.CMD_STOP)
+            payload = pack_cmd_stop(reason=2)
+        else:
+            raise ValueError(f"Hành động lái không hợp lệ: '{action}'")
+
+        res = self.send_command(msg_type, payload, wait_ack=True, timeout_s=0.1, retries=3)
+        return {
+            "ok": True,
+            "action": act,
+            "uart_sent": bool(res.get("sent", False)),
+            "ack": bool(res.get("ack", False)),
+            "uart_result": res,
+        }
+
+    def process_rx_bytes(self, data: bytes, now: Optional[float] = None) -> int:
+        """Giải mã dữ liệu nhận từ ESP32-S3, cập nhật telemetry/IMU/ACK và trả về số gói hợp lệ."""
+        ts = time.monotonic() if now is None else now
+        frames = self._parser.feed(data)
+        for rx_seq, msg_type, payload in frames:
+            with self._lock:
+                self._rx_count += 1
+                self._last_rx_monotonic = ts
+                self._uart_ever_connected = True
+                if msg_type == int(MsgType.MSG_ESP_TELEMETRY) and len(payload) == _ESP_TELEMETRY_STRUCT.size:
+                    self._esp_telemetry = unpack_esp_telemetry(payload)
+                elif msg_type == int(MsgType.MSG_IMU_ODOM) and len(payload) == _IMU_ODOM_STRUCT.size:
+                    self._latest_imu_odom = unpack_imu_odom(payload)
+                elif msg_type == int(MsgType.MSG_ACK) and len(payload) == _ACK_STRUCT.size:
+                    ack_seq, ack_msg_type = _ACK_STRUCT.unpack(payload)
+                    self._ack_results[ack_seq] = (True, ack_msg_type)
+                    if ack_seq in self._pending_cfg_seqs:
+                        self._drive_cfg_dirty = False
+                        self._pending_cfg_seqs.discard(ack_seq)
+                    self._ack_cond.notify_all()
+                elif msg_type == int(MsgType.MSG_NACK) and len(payload) == _ACK_STRUCT.size:
+                    nack_seq, err_code = _ACK_STRUCT.unpack(payload)
+                    self._ack_results[nack_seq] = (False, err_code)
+                    self._ack_cond.notify_all()
+
+            if msg_type in (int(MsgType.MSG_ESP_TELEMETRY), int(MsgType.MSG_HEARTBEAT)):
+                self._write_frame(
+                    int(MsgType.MSG_ACK),
+                    _ACK_STRUCT.pack(rx_seq & 0xFF, msg_type & 0xFF),
+                )
+        return len(frames)
+
+    def _read_available(self, now: float) -> None:
+        with self._lock:
+            ser = self._ser
+        if ser is None:
+            return
+        try:
+            waiting = getattr(ser, "in_waiting", 0)
+            chunk = ser.read(max(1, int(waiting)))
+            if chunk:
+                self.process_rx_bytes(chunk, now=now)
+        except Exception as exc:
+            with self._lock:
+                self._last_error = str(exc)
+            self._close_port()
+
+    def _send_health_if_due(self, now: float) -> None:
+        if self.health_provider is None:
+            return
+        health = self.health_provider()
+        sig = (
+            int(health.cam_main_status),
+            int(health.cam_qr_status),
+            int(health.vision_flags),
+        )
+        state_changed = self._last_sent_sig is not None and sig != self._last_sent_sig
+        interval_due = (now - self._last_tx_time) >= self.health_interval_s
+        if not (state_changed or interval_due or self._last_sent_sig is None):
+            return
+
+        payload = pack_vision_health(health)
+        if self._write_frame(int(MsgType.MSG_VISION_HEALTH), payload):
+            self._last_tx_time = now
+            self._last_sent_sig = sig
+
+    def _sync_drive_config_if_dirty(self, now: float) -> None:
+        with self._lock:
+            dirty = self._drive_cfg_dirty
+            ser_open = self._ser is not None
+            cfg = dict(self._drive_config)
+            due = (now - self._last_cfg_sync_attempt) >= self.health_interval_s
+        if not (dirty and ser_open and due):
+            return
+        with self._lock:
+            self._last_cfg_sync_attempt = now
+        payload = pack_cmd_set_speed_cfg(
+            cfg["cruise_speed_mm_s"],
+            cfg["max_pwm_pct"],
+            cfg["diff_ratio_x1000"],
+        )
+        self._write_frame_with_seq(
+            int(MsgType.CMD_SET_SPEED_CFG),
+            payload,
+            track_cfg_seq=True,
+        )
+
+    def _run_loop(self) -> None:
+        while not self._stop_event.is_set():
+            now = time.monotonic()
+            self._try_open_port(now)
+            self._read_available(now)
+            self._send_health_if_due(now)
+            self._sync_drive_config_if_dirty(now)
+            if self._wake_event.wait(timeout=0.05):
+                self._wake_event.clear()
+
+    def get_status(self) -> dict[str, Any]:
+        """Trả về trạng thái kết nối UART1, telemetry ESP32-S3, IMU/Odom & cấu hình bánh sau."""
+        now = time.monotonic()
+        with self._lock:
+            last_rx_age = (
+                round(now - self._last_rx_monotonic, 3)
+                if self._last_rx_monotonic is not None
+                else None
+            )
+            esp32_connected = (
+                self._last_rx_monotonic is not None
+                and (now - self._last_rx_monotonic) <= self.timeout_s
+            )
+            telem_dict = asdict(self._esp_telemetry) if self._esp_telemetry is not None else None
+            imu_dict = imu_odom_to_dict(self._latest_imu_odom)
+            return {
+                "pyserial_available": serial is not None,
+                "port": self.port,
+                "baudrate": self.baudrate,
+                "port_open": self._ser is not None,
+                "esp32_connected": esp32_connected,
+                "uart_ever_connected": self._uart_ever_connected,
+                "tx_count": self._tx_count,
+                "rx_count": self._rx_count,
+                "crc_err_count": self._parser.crc_err_count,
+                "len_err_count": self._parser.len_err_count,
+                "last_rx_age_s": last_rx_age,
+                "last_error": self._last_error,
+                "esp_telemetry": telem_dict,
+                "imu_odom": imu_dict,
+                "drive_config": dict(self._drive_config),
+                "drive_config_synced": not self._drive_cfg_dirty,
+            }
