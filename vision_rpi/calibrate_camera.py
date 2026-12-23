@@ -180,7 +180,7 @@ def capture_chessboard_frames(
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Hiệu chuẩn camera Logitech C930e/C930c")
-    parser.add_argument("--source", default="0", help="Device index (0) hoặc đường dẫn /dev/video0")
+    parser.add_argument("--source", default="auto", help="auto | device index (0) | /dev/videoX")
     parser.add_argument("--width", type=int, default=1280, help="Chiều rộng trước khi xoay (mặc định 1280)")
     parser.add_argument("--height", type=int, default=720, help="Chiều cao trước khi xoay (mặc định 720)")
     parser.add_argument("--cols", type=int, default=9, help="Số góc trong theo chiều ngang bàn cờ")
@@ -201,10 +201,20 @@ def main() -> int:
         img_paths = sorted(
             [p for p in args.images_dir.iterdir() if p.suffix.lower() in {".jpg", ".jpeg", ".png", ".bmp"}]
         )
-        frames = [rotate_frame(cv2.imread(str(p)), args.rotation) for p in img_paths]
-        frames = [f for f in frames if f is not None]
+        frames = []
+        for p in img_paths:
+            raw_img = cv2.imread(str(p))
+            if raw_img is None:
+                continue
+            frames.append(rotate_frame(raw_img, args.rotation))
     else:
-        src = int(args.source) if str(args.source).isdigit() else args.source
+        raw_src = str(args.source).strip()
+        src: int | str = int(raw_src) if raw_src.isdigit() else raw_src
+        try:
+            from camera_stream import resolve_usb_camera_source
+            src = resolve_usb_camera_source(src)
+        except Exception:
+            pass
         frames = capture_chessboard_frames(
             source=src,
             width=args.width,

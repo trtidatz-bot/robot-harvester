@@ -63,12 +63,20 @@ void sendNack(uint8_t nackSeq, uint8_t errCode) {
 }
 
 uint8_t currentCombinedHwErrMask() {
-  const ArmSensorState& armSens = sensorsArmGetState();
-  return static_cast<uint8_t>(armSens.hw_err_mask | armGetHomeErrMask());
+  static bool           s_imuEverOk = false;
+  const ArmSensorState& armSens     = sensorsArmGetState();
+  const ImuData         imuData     = imuMpu6050GetData();
+  if (imuData.imu_ok) {
+    s_imuEverOk = true;
+  }
+  uint8_t mask = static_cast<uint8_t>(armSens.hw_err_mask | armGetHomeErrMask());
+  if (s_imuEverOk && !imuData.imu_ok) {
+    mask |= HW_ERR_I2C_BUS;
+  }
+  return mask;
 }
 
 void sendTelemetry() {
-  const ArmSensorState& armSens = sensorsArmGetState();
   float baseDeg = 0.0f;
   float shDeg   = 0.0f;
   float elDeg   = 0.0f;
@@ -77,7 +85,7 @@ void sendTelemetry() {
   EspTelemetryPayload telem{};
   telem.match_active    = safetyIsMatchActive() ? 1U : 0U;
   telem.match_elapsed_s = safetyMatchElapsedSec();
-  telem.hw_err_mask     = static_cast<uint8_t>(armSens.hw_err_mask | armGetHomeErrMask());
+  telem.hw_err_mask     = currentCombinedHwErrMask();
   telem.arm_base_deg_x10 = clampInt16(lroundf(baseDeg * 10.0f));
   telem.arm_sh_deg_x10   = clampInt16(lroundf(shDeg * 10.0f));
   telem.arm_el_deg_x10   = clampInt16(lroundf(elDeg * 10.0f));
@@ -355,6 +363,7 @@ void pollUart1(uint32_t nowMs) {
 
   if (g_uartConnected && (nowMs - g_lastRpiRxMs > UART_LINK_TIMEOUT_MS)) {
     g_uartConnected = false;
+    Serial.println(F("[UART1] RPi: LOST UART!"));
   }
 }
 
@@ -501,7 +510,7 @@ void loop() {
   const ImuData         imuData    = imuMpu6050GetData();
   const ArmSensorState& armSens    = sensorsArmGetState();
   const DriveTelemetry  driveTelem = driveGetTelemetry();
-  const uint8_t         hwErrMask  = static_cast<uint8_t>(armSens.hw_err_mask | armGetHomeErrMask());
+  const uint8_t         hwErrMask  = currentCombinedHwErrMask();
 
   const bool matchJustStarted = safetyUiUpdate(
       nowMs,

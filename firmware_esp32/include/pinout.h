@@ -6,7 +6,7 @@
 // Robot Harvester — ESP32-S3-DevKitC-1 N8R2 Pinout & Safety Constants
 // SSOT: docs/wiring_architecture.md (24/36 clean GPIOs)
 //
-// FORBIDDEN (Octal PSRAM 8MB): GPIO35, GPIO36, GPIO37
+// FORBIDDEN (PSRAM Reserved — N8R2 2MB Quad PSRAM; kept forbidden for N16R8 compatibility): GPIO35, GPIO36, GPIO37
 // RESERVED UART0 Debug/Flash:  GPIO43 (U0TXD), GPIO44 (U0RXD)
 // RESERVED Strapping (NC):     GPIO45 (VDD_SPI), GPIO46 (Boot/ROM Log)
 // SPARE (NC):                  GPIO3, GPIO15, GPIO16, GPIO20, GPIO21
@@ -78,7 +78,7 @@ constexpr uint8_t  MPU6050_I2C_ADDR         = 0x68;
 constexpr float    HOME_BASE_DEG            = -180.0f;
 constexpr float    HOME_SHLD_DEG            = 135.0f;
 constexpr float    HOME_ELBW_DEG            = -110.0f;
-constexpr uint32_t HOME_AXIS_TIMEOUT_MS     = 10000UL;
+constexpr uint32_t HOME_AXIS_TIMEOUT_MS     = 18000UL;
 
 constexpr uint32_t UART1_BAUD               = 115200UL;
 constexpr uint32_t UART_LINK_TIMEOUT_MS     = 3000UL;

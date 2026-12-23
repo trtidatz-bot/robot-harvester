@@ -10,7 +10,7 @@
 [CmdletBinding()]
 param(
     [string]$TargetIp = "",
-    [string]$RpiUrl = "http://thha.local:5000",
+    [string]$RpiUrl = "http://rpi-harvester.local:5000",
     [string]$RpiIp = "",
     [int]$OtaPort = 3232,
     [int]$HostPort = 3232,
@@ -114,6 +114,12 @@ if ([string]::IsNullOrWhiteSpace($ResolvedTarget)) {
                 Write-Host "[KHOA AN TOAN] Robot dang chay tran (LA16-11 Start / match_active == 1)." -ForegroundColor Red
                 Write-Host "  -> ArduinoOTA da bi khoa cung. Giu LA16-11 >= 3s (hoac gui lenh reset STANDBY) roi thu lai." -ForegroundColor Yellow
                 exit 3
+            }
+            if ($EspInfo.uart_connected -eq $false) {
+                Write-Host "  [CANH BAO] RPi bao mat ket noi UART1 voi ESP32-S3; IP lay duoc co the khong moi." -ForegroundColor Yellow
+            }
+            if ($null -ne $EspInfo.ota_ready -and $EspInfo.ota_ready -eq $false) {
+                Write-Host "  [CANH BAO] ESP32-S3 bao ota_ready == false; co the ESP32 chua ket noi Wi-Fi hoac dang khoa OTA." -ForegroundColor Yellow
             }
             if ($null -ne $EspInfo.ota_port -and [int]$EspInfo.ota_port -gt 0) {
                 $ResolvedPort = [int]$EspInfo.ota_port

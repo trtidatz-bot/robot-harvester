@@ -584,7 +584,7 @@
   <!-- SƠ ĐỒ CHÂN TRỰC QUAN ESP32-S3 N8R2 & BẢNG RPI 4B -->
   <div class="grid-2">
     <section class="card">
-      <h2>2. Sơ đồ Chân Trực quan `ESP32-S3-DevKitC-1 N8R2` (44 Chân) <span class="badge">24/36 GPIO dùng (0 trở rời)</span></h2>
+      <h2>2. Sơ đồ Chân Trực quan <code>ESP32-S3-DevKitC-1 N8R2</code> (44 Chân) <span class="badge">24/36 GPIO dùng (0 trở rời)</span></h2>
       <div class="board-box">
         <!-- HEADER J1 TRÁI -->
         <div class="pin-col">
@@ -660,15 +660,15 @@
     <!-- RASPBERRY PI 4B & BẢNG CẤU HÌNH NHANH -->
     <div style="display:flex; flex-direction:column; gap:14px;">
       <section class="card" style="margin-bottom:0;">
-        <h2>3. Cổng kết nối &amp; Header J8 trên `Raspberry Pi 4B (A4)` <span class="badge">/dev/ttyAMA0</span></h2>
+        <h2>3. Cổng kết nối &amp; Header J8 trên <code>Raspberry Pi 4B (A4)</code> <span class="badge">/dev/ttyAMA0</span></h2>
         <table>
           <thead>
             <tr><th>Cổng / Chân RPi 4B</th><th>Vị trí / BCM</th><th>Mức áp / Loại</th><th>Đấu nối &amp; Lưu ý thi công</th></tr>
           </thead>
           <tbody>
             <tr><td><strong>J8 — Pin 6</strong></td><td>Hàng chẵn #3</td><td><span class="pill c-gnd">GND 0V</span></td><td>ESP32 <code>GND</code> (dùng đầu cái 1x3P bọc gen co)</td></tr>
-            <tr><td><strong>J8 — Pin 8</strong></td><td><code>GPIO14 (TXD0)</code></td><td><span class="pill c-bus">3.3V PL011</span></td><td>Cắm thẳng &rarr; ESP32 <code>GPIO18 (RX)</code> *(rút khi nạp USB)*</td></tr>
-            <tr><td><strong>J8 — Pin 10</strong></td><td><code>GPIO15 (RXD0)</code></td><td><span class="pill c-bus">3.3V PL011</span></td><td>Cắm thẳng &larr; ESP32 <code>GPIO17 (TX)</code> *(cùng nguồn WH-468)*</td></tr>
+            <tr><td><strong>J8 — Pin 8</strong></td><td><code>GPIO14 (TXD0)</code></td><td><span class="pill c-bus">3.3V PL011</span></td><td>Cắm thẳng &rarr; ESP32 <code>GPIO18 (RX)</code> <em>(rút khi nạp USB)</em></td></tr>
+            <tr><td><strong>J8 — Pin 10</strong></td><td><code>GPIO15 (RXD0)</code></td><td><span class="pill c-bus">3.3V PL011</span></td><td>Cắm thẳng &larr; ESP32 <code>GPIO17 (TX)</code> <em>(cùng nguồn WH-468)</em></td></tr>
             <tr><td>J8 — Pin 2, 4</td><td>Hàng chẵn #1–2</td><td><span class="pill c-nc">NC (5V)</span></td><td>Bọc cách điện, KHÔNG cấp nguồn qua đây</td></tr>
             <tr><td><strong>Cổng USB-C</strong></td><td>PWR IN</td><td><span class="pill c-5">5.00V IN</span></td><td>Từ <code>WH-468 5V 5A</code>, dây <code>AWG18-20 &le;30cm</code></td></tr>
             <tr><td><strong>Cổng USB 2.0</strong></td><td>2 cổng Đen</td><td><code>USB 2.0 HS</code></td><td><code>Logitech C930e (A1)</code> + <code>2x Ferrite 5mm</code></td></tr>
@@ -680,7 +680,7 @@
       </section>
 
       <section class="card" style="margin-bottom:0;">
-        <h2>4. Cấu hình DIP `3x DRV8825`, `Wire` &amp; `3x KW12-3`</h2>
+        <h2>4. Cấu hình DIP <code>3x DRV8825</code>, <code>Wire</code> &amp; <code>3x KW12-3</code></h2>
         <table style="margin-bottom:8px;">
           <thead>
             <tr><th>Trục MK2</th><th>Vi bước</th><th>MS1 / MS2 / MS3</th><th><code>Vref</code> (Không tải)</th><th>STEP / DIR / EN</th></tr>
@@ -734,13 +734,13 @@
           <li><strong>Bước 1 (Đo nguội):</strong> Chưa cắm pin XT60, dùng VOM thang thông mạch kiểm tra mọi thanh cái <code>14.8V / 6.0V / 5.0V / 3.3V</code> không chạm chập về <code>GND</code>.</li>
           <li><strong>Bước 2 (Chỉnh 6.00V &amp; <code>Vref</code> không tải):</strong> Rút giắc servo &amp; motor &rarr; chỉnh <code>XL4016E1 = 6.00V &plusmn; 0.05V</code> khóa keo; chỉnh vít <code>Vref DRV8825 = 0.35–0.45V</code> trước khi cắm NEMA 17.</li>
           <li><strong>Bước 3 (Kiểm tra 5V):</strong> Đo ngõ ra <code>WH-468</code> đạt <code>4.95–5.15V</code> trước khi cắm USB-C vào RPi 4B và 5V vào ESP32-S3.</li>
-          <li><strong>Bước 4 (Khóa tốc độ &amp; Giám sát Live):</strong> Giữ <code>max_PWM &le; 80%</code> cho JGB37-520; giữ Wi-Fi bật dạng <strong>Read-Only Live 2 Camera</strong> tại <code>http://thha.local:5000/</code> và đồng bộ trạng thái qua UART1 (OTA chỉ chạy ở STANDBY).</li>
+          <li><strong>Bước 4 (Khóa tốc độ &amp; Giám sát Live):</strong> Giữ <code>max_PWM &le; 80%</code> cho JGB37-520; giữ Wi-Fi bật dạng <strong>Read-Only Live 2 Camera</strong> tại <code>http://rpi-harvester.local:5000/</code> và đồng bộ trạng thái qua UART1 (OTA chỉ chạy ở STANDBY).</li>
         </ul>
       </div>
     </div>
   </section>
 
-  <!-- BẢNG PHÂN NHÓM 32 LINH KIỆN -->
+  <!-- BẢNG PHÂN NHÓM 31 LINH KIỆN -->
   <section class="card">
     <h2>6. Bảng Phân bổ Đủ 31 Linh kiện BOM theo 6 Khối Chức năng <span class="badge">Khớp 100% docs/bom.md</span></h2>
     <div class="grid-3">

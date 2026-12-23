@@ -9,7 +9,7 @@
 [CmdletBinding()]
 param(
     [string]$HostAlias = "rpi-harvester",
-    [string]$RemoteHost = "thha.local",
+    [string]$RemoteHost = "rpi-harvester.local",
     [string]$RemoteUser = "admin",
     [string]$RemoteProjectDir = "~/robot_harvester"
 )
@@ -79,7 +79,7 @@ if (Test-Path $LocalVsCodeSettings) {
 scp -r $LocalVisionDir "${HostAlias}:$RemoteProjectDir/"
 if ($LASTEXITCODE -ne 0) { throw "Dong bo thu muc vision_rpi/ that bai." }
 
-Write-Host "[5/5] Kiem tra webcam & chay toan bo 12 unit test tren Pi..." -ForegroundColor Cyan
+Write-Host "[5/5] Kiem tra webcam & chay toan bo unit test tren Pi..." -ForegroundColor Cyan
 $RemoteTestCmd = "v4l2-ctl --list-devices || true; echo '--- UNITTEST ---'; cd $RemoteProjectDir && ~/robot_venv/bin/python -m unittest discover -s vision_rpi/tests -v"
 ssh $HostAlias $RemoteTestCmd
 if ($LASTEXITCODE -ne 0) { throw "Unit test tren Pi that bai." }

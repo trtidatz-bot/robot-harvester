@@ -10,7 +10,7 @@
 
 1. **Chuyển `3× AS5600 + TCA9548A` sang `3× Công tắc hành trình KW12-3` & giữ gọn `1× MG996R`:**
    - Đã thay hoàn toàn `3× AS5600` + `TCA9548A` + bus `Wire1` (`I2C1`) bằng **`3× Công tắc hành trình KW12-3`** đấu kiểu **`NC -> GND` (`INPUT_PULLUP`)** vào đúng 3 chân `GPIO1` (Đế xoay), `GPIO2` (Vai) và `GPIO19` (Khuỷu) để chạy chu trình **Homing tự động** khi khởi động (`Khuỷu -> Vai -> Đế xoay`, chạm kép + lùi `3°`) và phát hiện đứt dây tức thì.
-   - Hệ thống chỉ còn **1 bus I2C duy nhất (`Wire 100 kHz` tại `GPIO8/9`)** đọc `MPU6050 (0x68)` *(hạ xuống `100 kHz` Standard Mode + đi dây xoắn `SDA/SCL + GND` dài `~30–35 cm` từ mũi trước tầng 2 về ESP32 phía sau, tạm ngưng poll khi tay đang bước/homing)*. Toàn bộ trạng thái 2 camera, góc khớp ước lượng, trạng thái `3× KW12-3` và IMU 3D hiển thị trên Web Dashboard `http://thha.local:5000/` *(đã gỡ `LCD 1602 I2C`, `2× VL53L1X`, `TCRT5000` và servo cửa xả `MG996R #2`)*.
+   - Hệ thống chỉ còn **1 bus I2C duy nhất (`Wire 100 kHz` tại `GPIO8/9`)** đọc `MPU6050 (0x68)` *(hạ xuống `100 kHz` Standard Mode + đi dây xoắn `SDA/SCL + GND` dài `~30–35 cm` từ mũi trước tầng 2 về ESP32 phía sau, tạm ngưng poll khi tay đang bước/homing)*. Toàn bộ trạng thái 2 camera, góc khớp ước lượng, trạng thái `3× KW12-3` và IMU 3D hiển thị trên Web Dashboard `http://rpi-harvester.local:5000/` *(đã gỡ `LCD 1602 I2C`, `2× VL53L1X`, `TCRT5000` và servo cửa xả `MG996R #2`)*.
 2. **Tuân thủ tuyệt đối quy tắc chân `ESP32-S3-DevKitC-1 N8R2` (44 chân):**
    - **CẤM TUYỆT ĐỐI (`Octal/Quad PSRAM`):** `GPIO35`, `GPIO36`, `GPIO37` (và `GPIO26–GPIO34` ẩn trong module).
    - **GIỮ TRỐNG (`UART0` USB-C `COM` debug/nạp cứu hộ):** `GPIO43` (`U0TXD`), `GPIO44` (`U0RXD`).
@@ -27,7 +27,7 @@
    - `2× Quạt vỏ nhôm (A4)` & `Mạch 20 LED MicroUSB 5V (1.10b)` đấu trực tiếp ra `WH-468 5V 5A`, tách khỏi Pi.
 5. **Common Ground (Star Ground) & Giám sát Live 2 Camera (Read-Only):**
    - Toàn bộ Mass (`14.8V`, `6.00V`, `5.00V`, `3.3V`, RPi 4, ESP32-S3) quy về **1 điểm Star Ground** duy nhất gần cực âm pack pin 4S.
-   - Giữ Wi-Fi bật mặc định ở chế độ **giám sát thụ động Read-Only** (luồng live 2 camera tại `http://thha.local:5000/`, tự khóa `HTTP 403` mọi lệnh điều khiển khi `match_active == 1`). RPi 4B tự khởi chạy đồng thời 2 camera và gửi `0x11 MSG_VISION_HEALTH` qua UART1 ([uart_protocol.md](uart_protocol.md)) đồng bộ trạng thái với ESP32-S3.
+   - Giữ Wi-Fi bật mặc định ở chế độ **giám sát thụ động Read-Only** (luồng live 2 camera tại `http://rpi-harvester.local:5000/`, tự khóa `HTTP 403` mọi lệnh điều khiển khi `match_active == 1`). RPi 4B tự khởi chạy đồng thời 2 camera và gửi `0x11 MSG_VISION_HEALTH` qua UART1 ([uart_protocol.md](uart_protocol.md)) đồng bộ trạng thái với ESP32-S3.
 
 ---
 
@@ -119,13 +119,13 @@ flowchart LR
     class SGND gnd;
     class IBT,MOT,BASE,NEMA,SRV act;
 
-    linkStyle 0,1,3,4,15,22,25 stroke:#dc2626,stroke-width:3px;
+    linkStyle 0,1,3,4,15,18,22,25 stroke:#dc2626,stroke-width:3px;
     linkStyle 5,26 stroke:#ea580c,stroke-width:3px;
     linkStyle 6,7,8,9,12,28 stroke:#ca8a04,stroke-width:2.5px;
     linkStyle 13,16,19,23 stroke:#2563eb,stroke-width:2px;
     linkStyle 2,32,33,34,35,36,37,38,39 stroke:#1e293b,stroke-width:2px;
     linkStyle 10,11,14,29 stroke:#7c3aed,stroke-width:2px,stroke-dasharray:5 3;
-    linkStyle 17,18,20,21,24,27,30,31 stroke:#16a34a,stroke-width:2px,stroke-dasharray:5 3;
+    linkStyle 17,20,21,24,27,30,31 stroke:#16a34a,stroke-width:2px,stroke-dasharray:5 3;
 ```
 
 ---
@@ -149,7 +149,7 @@ Tổng kiểm kê: **6 + 5 + 2 + 6 + 4 + 8 = 31 hạng mục** (khớp 100% [bom
 | | `1.10b` | Mạch 20 LED Siêu Sáng MicroUSB 5V | 1 | `WH-468 5.00V` (tách khỏi Pi) | Cấp nguồn cố định `5V` (dán tản sáng mờ) | Star Ground `WH-468` |
 | **3. Di chuyển bám ray (2)** | `A3` | 2× Mạch cầu H `IBT-2` (BTS7960) | 2 | Động lực `14.8V`; Logic `3.3V` | `GPIO4–7` (`PWM <= 80%`), `R_EN/L_EN = 3.3V` | `B-` về Star Ground |
 | | `A2` | 2× Động cơ DC `JGB37-520` có encoder | 2 | Pha từ `IBT-2` (`<=80%`); Hall `3.3V` | 4 kênh `A/B` về `GPIO10–13` (`PCNT0/1`) | GND về `3V3/Star GND` |
-| **4. Cánh tay & Thùng xả (6)** | `1.04a` | NEMA 17 + Hộp số 1:14 (Khớp Vai) | 1 | `14.8V` qua `DRV8825 #1` | 4 dây pha `A+/A-/B+/B-` | — |
+| **4. Cánh tay & Thùng chứa 3 làn (6)** | `1.04a` | NEMA 17 + Hộp số 1:14 (Khớp Vai) | 1 | `14.8V` qua `DRV8825 #1` | 4 dây pha `A+/A-/B+/B-` | — |
 | | `1.04b` | NEMA 17 + Hộp số 1:14 (Khớp Khuỷu) | 1 | `14.8V` qua `DRV8825 #2` | 4 dây pha `A+/A-/B+/B-` | — |
 | | `1.05` | NEMA 17 `17HS4401-22B` (Đế xoay) | 1 | `14.8V` qua `DRV8825 #0` | 4 dây pha `A+/A-/B+/B-` | — |
 | | `1.06` | `3× Driver StepStick DRV8825` + tản nhiệt | 3 | `VMOT 14.8V`; logic `3.3V` | `STEP/DIR`, `STEP_EN` (`GPIO48`), chỉnh vít `Vref` | `GND` về Star Ground |
@@ -163,7 +163,7 @@ Tổng kiểm kê: **6 + 5 + 2 + 6 + 4 + 8 = 31 hạng mục** (khớp 100% [bom
 | | `2.01` | Bộ truyền đai GT2 (`20T`, `60T`, `2GT-280`) | 1 | Không điện | Truyền động Đế xoay 1:3 | — |
 | | `2.02` | Vòng bi chà `51106` (30×47×11 mm) | 1 | Không điện | Đỡ tải mâm xoay EEZYbotARM MK2 | — |
 | | `2.03` | Bạc đạn `6× 608ZZ + 10× 624ZZ` + trục inox | 1 | Không điện | Khớp quay cánh tay MK2 v2 | — |
-| | `2.05` | In 3D PETG trọn gói (`~1.62 kg`, gồm 4 bánh D60) | 1 | Không điện | Khung, trụ 470 mm, tay MK2 v2, thùng xả, tai gá `KW12-3`, vấu E-Stop | — |
+| | `2.05` | In 3D PETG trọn gói (`~1.62 kg`, gồm 4 bánh D60) | 1 | Không điện | Khung 2 tầng (`merging.iam`, chờ thu nhỏ), trụ 470 mm, tay MK2 v2, thùng 3 làn (`Storage_Bin_3Lane`), tai gá `KW12-3`, vấu E-Stop | — |
 | | `2.06` | `8× Vòng O-ring NBR` (`ID 54–56 mm`) | 8 | Không điện | Lồng đủ 2 rãnh/bánh 4 bánh PETG bám ray thép | — |
 | | `2.07` | `2× Khớp nối đồng 6mm` + `2× 608ZZ` + `2× Vòng khóa trục 8mm` + `4× Long đền M8` | 1 | Không điện | Truyền lực JGB37-520 & cố định trục 2 bánh trước `Ø8×345 mm` | — |
 | | `2.08` | Mút EVA, decal bóng, đối trọng thép | 1 | Không điện | Đệm vấu/ngàm, decal trơn thùng, đối trọng đáy *(đã bỏ keo AB)* | — |
@@ -215,9 +215,9 @@ Tổng kiểm kê: **6 + 5 + 2 + 6 + 4 + 8 = 31 hạng mục** (khớp 100% [bom
 | `J3-8` | **`GPIO40`** | `SHLD_STEP` | `DRV8825 #1` Khớp Vai | Xung `STEP` (`3.3V`, hộp số 1:14) |
 | `J3-9` | **`GPIO39`** | `SHLD_DIR` | `DRV8825 #1` Khớp Vai | Tín hiệu `DIR` (`3.3V`) |
 | `J3-10` | **`GPIO38`** | `ELBW_DIR` | `DRV8825 #2` Khớp Khuỷu | Tín hiệu `DIR` (tĩnh/chậm; sạch 100% trên board `v1.0`) |
-| `J3-11` | `GPIO37` | **`CẤM TUYỆT ĐỐI`** | Octal PSRAM 8MB nội bộ | **KHÔNG ĐƯỢC DÙNG** |
-| `J3-12` | `GPIO36` | **`CẤM TUYỆT ĐỐI`** | Octal PSRAM 8MB nội bộ | **KHÔNG ĐƯỢC DÙNG** |
-| `J3-13` | `GPIO35` | **`CẤM TUYỆT ĐỐI`** | Octal PSRAM 8MB nội bộ | **KHÔNG ĐƯỢC DÙNG** |
+| `J3-11` | `GPIO37` | **`CẤM TUYỆT ĐỐI`** | Chân PSRAM (giữ tương thích N16R8; N8R2 dùng 2MB Quad PSRAM) | **KHÔNG ĐƯỢC DÙNG** |
+| `J3-12` | `GPIO36` | **`CẤM TUYỆT ĐỐI`** | Chân PSRAM (giữ tương thích N16R8; N8R2 dùng 2MB Quad PSRAM) | **KHÔNG ĐƯỢC DÙNG** |
+| `J3-13` | `GPIO35` | **`CẤM TUYỆT ĐỐI`** | Chân PSRAM (giữ tương thích N16R8; N8R2 dùng 2MB Quad PSRAM) | **KHÔNG ĐƯỢC DÙNG** |
 | `J3-14` | **`GPIO0`** | `BTN_START` | Nút Start `LA16-11` (`1.15`) | Tiếp điểm NO nối về `GND`, `INPUT_PULLUP`. **Không bấm giữ khi bật nguồn** |
 | `J3-15` | `GPIO45` | **`BỎ TRỐNG (NC)`** | — | *Strapping `VDD_SPI` (`0=3.3V, 1=1.8V`) — TUYỆT ĐỐI BỎ TRỐNG* |
 | `J3-16` | **`GPIO48`** | `STEP_EN` | `EN` chung `3× DRV8825` | Active LOW — cắm thẳng từ ESP32 (khởi tạo ngay đầu `setup()`; cắt pad RGB nếu muốn) |

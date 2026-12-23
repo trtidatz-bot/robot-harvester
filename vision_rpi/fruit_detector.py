@@ -204,6 +204,8 @@ class FruitDetector:
     ) -> FruitDetection:
         fx = float(calib.camera_matrix[0, 0])
         est_z_apparent = fx * self.fruit_diameter_mm / max(1e-6, 2.0 * float(radius_px))
+        if est_z_apparent < self.min_z_mm or est_z_apparent > self.max_z_mm:
+            return None
         z_cam = est_z_apparent
         depth_source = "apparent_size"
 

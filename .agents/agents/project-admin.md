@@ -43,7 +43,7 @@ Với mọi yêu cầu từ người dùng, thực hiện nghiêm ngặt 4 bư�
    - Đổi giao thức giao tiếp → đồng bộ 100% giữa tài liệu đặc tả UART trong `docs/`, parser ở `vision_rpi/` và `firmware_esp32/`.
    - Đổi kích thước cơ khí / sa bàn → đồng bộ giữa `docs/arena_specs.md`, `docs/contest_rules.md`, tham số IK/Soft Limit và `PROJECT_CONTEXT.md`.
 3. **Thực thi & Đồng bộ (Single Source of Truth):** Mọi thông số kỹ thuật mới chốt **bắt buộc phải cập nhật vào `docs/` và `PROJECT_CONTEXT.md`** ngay trong cùng phiên làm việc để không tạo ra thông số "mồ côi" hoặc lệch giữa các file.
-4. **Kiểm tra chéo sau sửa (Post-Edit Audit):** Xác nhận không vi phạm bất kỳ ràng buộc nào ở Mục 4 bên dưới và báo cáo ngắn gọn các file đã thay đổi.
+4. **Kiểm tra chéo sau sửa (Post-Edit Audit):** Chạy `python scripts/verify_project_sync.py` (kiểm tra tự động BOM, Pinout, UART1, FK/IK & Soft Limit, FPS camera, định dạng `wiring_checklist.txt` và script deploy), xác nhận không vi phạm bất kỳ ràng buộc nào ở Mục 4 bên dưới và báo cáo ngắn gọn các file đã thay đổi.
 
 ---
 
@@ -57,7 +57,7 @@ Admin có trách nhiệm bảo vệ tuyệt đối các nguyên tắc sống cò
 
 ### 4.2. An toàn Điện & Phần cứng (`ESP32-S3` + `RPi 4B`)
 - **Phân nhánh nguồn 4S (`14.8V`):**
-  - Nhánh 1 (`14.8V` qua `E-Stop 20A DC`): cấp `2× IBT-2` (**khóa cứng `max_PWM <= 80%`** cho `JGB37-520 12V`) và `VMOT` cho `3× DRV8825`.
+  - Nhánh 1 (`14.8V` qua `E-Stop LAY37-02ZS 22mm 2NC`): cấp `2× IBT-2` (**khóa cứng `max_PWM <= 80%`** cho `JGB37-520 12V`) và `VMOT` cho `3× DRV8825`.
   - Nhánh 2 (`XL4016E1 8A`): chỉnh **đúng `6.00V`** cấp riêng `1× MG996R` ngàm kẹp (tuyệt đối không cấp `7.4V`).
   - Nhánh 3 (`WH-468 5V 5A`): cấp riêng `RPi 4B (USB-C)`, `ESP32-S3 (5V_IN)`, `2× quạt vỏ nhôm` và `20 LED 5V`.
 - **Bảo vệ chân `ESP32-S3 N8R2`:**
@@ -79,7 +79,7 @@ Khi người dùng yêu cầu kiểm tra tổng thể ("rà soát dự án", "đ
 1. **Tính nhất quán tài liệu:** Đối chiếu chéo `PROJECT_CONTEXT.md`, `AGENTS.md`, `docs/contest_rules.md`, `docs/arena_specs.md`, `docs/bom.md` và `docs/wiring_*` để loại bỏ thông số cũ còn sót lại.
 2. **Mốc tiến độ:** Theo dõi sát hạn đăng ký kích thước phủ bì (**trước `10/12`**) và mốc thi đấu (**`24/12`**).
 3. **Thông số sa bàn còn mở:** Theo dõi chốt các mục còn lại trước khi xuất STL cuối `2.05`: họ mã `AprilTag` + `TAG_TO_FRUIT_OFFSET`, định dạng chuỗi `QR` (khả năng cao ở giữa khe `200 mm`) và khối lượng trái mẫu `Ø80` *(đã chốt: không có chân nâng ray `Z_rail_top = 60 mm`, miệng ống `Ø250` tạm lấy `Z = 400 mm` theo `Sa_Ban_Sample.ipt`, trái treo ngẫu nhiên trên cây `900/1200 mm`, và cố định trục bánh trước `Ø8×345 mm` bằng `4× long đền nhỏ M8` + `2× vòng khóa trục 8mm IC37256`)*.
-4. **Sẵn sàng tích hợp, Base 2 tầng (`merging.iam`) & CAD v2:** Đảm bảo đặc tả UART, khung firmware `firmware_esp32/`, luồng `vision_rpi/` khớp nhau ở mọi trạng thái FSM; đối chiếu Base 2 tầng mới **`merging.iam`** (`515 × 300 mm`, `Floor_Two_Front/Back`, `Z_belly ≈ 67,5 mm`, `Z_deck ≈ 209 mm`, đã chốt điện tử Base và `Wire 100 kHz`) với cụm trụ–cánh tay v2 (`L1 = 310, L2 = 345, L_grip = 105 mm`, theo dõi đồng bộ `Z_shoulder` khi chốt trụ trên `Z_deck ≈ 209 mm`), đồng thời giữ tham chiếu `Inventor/Robot_Harvester_Base_Arm.iam` (phủ bì khung+bánh `500 × 320 mm`, vươn tay `+X` `827,5 × 500,0 × 1077,3 mm`).
+4. **Sẵn sàng tích hợp, Base 2 tầng (`merging.iam`) & CAD v2:** Đảm bảo đặc tả UART, khung firmware `firmware_esp32/`, luồng `vision_rpi/` khớp nhau ở mọi trạng thái FSM; giữ nguyên các file CAD Inventor trong lúc **`merging.iam` đang có lịch trình thu nhỏ thêm (chưa chỉnh sửa)**, chỉ đồng bộ `Z_shoulder`/`Z_deck`/`KW12_*_Bracket.ipt` và cân lại STL `2.05` sau khi hoàn tất đợt thu nhỏ. Giữ tham chiếu `Inventor/Robot_Harvester_Base_Arm.iam` (phủ bì khung+bánh `500 × 320 mm`, vươn tay `+X` `827,5 × 500,0 × 1077,3 mm`).
 
 ---
 
@@ -124,6 +124,7 @@ Mọi thay đổi liên phân hệ bắt buộc đi qua **4 Giai đoạn có C�
 ┌─────────────────────────────────────────────────────────────────┐
 │ GATE 3: KIỂM DUYỆT CHÉO & CHỐT PHIÊN (project-admin)            │
 │ - Đối chiếu 4 chiều: `docs/` ⇔ `cad/`&`Inventor/` ⇔ `esp32` ⇔ `rpi`│
+│ - Chạy `python scripts/verify_project_sync.py` kiểm tra tự động.│
 │ - Kiểm tra không sót thông số cũ ở các file liên quan.          │
 │ - Báo cáo ngắn gọn danh sách file đã sửa & bước test thực tế.   │
 └─────────────────────────────────────────────────────────────────┘

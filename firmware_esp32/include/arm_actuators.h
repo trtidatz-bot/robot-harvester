@@ -8,16 +8,33 @@
 // EEZYbotARM MK2 Soft Limit v2 & Safe Fold Angles (degrees)
 // Parameterizable here for field calibration with H=900/1200 mm trees.
 // ============================================================================
-constexpr float BASE_SOFT_MIN_DEG  = -185.0f;
-constexpr float BASE_SOFT_MAX_DEG  =  185.0f;
-constexpr float SHLD_SOFT_MIN_DEG  =  -36.0f;
-constexpr float SHLD_SOFT_MAX_DEG  =  140.0f;
-constexpr float ELBW_SOFT_MIN_DEG  = -115.0f;
-constexpr float ELBW_SOFT_MAX_DEG  =   70.0f;
+// EEZYbotARM MK2 v2 geometry (SSOT: vision_rpi/vision_config.py & simulate_arm_inventor_v2.py)
+constexpr float ARM_L1_MM          = 310.0f;
+constexpr float ARM_L2_MM          = 345.0f;
+constexpr float ARM_L_GRIP_MM      = 105.0f;
+constexpr float ARM_RW_MAX_MM      = 609.15f;
+constexpr float ARM_LIFT_Z_MM      =  25.0f;
 
-constexpr float SAFE_FOLD_BASE_DEG =    0.0f;
-constexpr float SAFE_FOLD_SHLD_DEG =  110.0f;
-constexpr float SAFE_FOLD_ELBW_DEG =  -90.0f;
+// Soft Limit v2 (including elbow interior angle to prevent Link1-Link2 self-collision)
+constexpr float BASE_SOFT_MIN_DEG      = -185.0f;
+constexpr float BASE_SOFT_MAX_DEG      =  185.0f;
+constexpr float SHLD_SOFT_MIN_DEG      =  -36.0f;
+constexpr float SHLD_SOFT_MAX_DEG      =  140.0f;
+constexpr float ELBW_SOFT_MIN_DEG      = -115.0f;
+constexpr float ELBW_SOFT_MAX_DEG      =   70.0f;
+constexpr float ELBW_INTERIOR_MIN_DEG  =   28.0f;
+constexpr float ELBW_INTERIOR_MAX_DEG  =  155.0f;
+
+// Safe fold pose: el_inter(100, -40) = 40 deg, well inside [28, 155] deg.
+constexpr float SAFE_FOLD_BASE_DEG      =   0.0f;
+constexpr float SAFE_FOLD_SHLD_DEG      = 100.0f;
+constexpr float SAFE_FOLD_ELBW_DEG      = -40.0f;
+
+// Elbow clearance angle after homing Elbow (-110 deg) before seeking Shoulder (+135 deg).
+constexpr float HOME_ELBW_CLEARANCE_DEG =   0.0f;
+
+// Compute interior angle between Link1 and Link2 (degrees, [0, 180]).
+float armComputeElbowInteriorDeg(float shDeg, float elDeg);
 
 // Initialize DRV8825 STEP/DIR/EN pins (EN=HIGH locked) and 50 Hz LEDC servo PWM.
 void armActuatorsInit();

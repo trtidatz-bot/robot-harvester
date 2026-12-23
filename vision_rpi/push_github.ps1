@@ -13,8 +13,9 @@ param(
     [string]$Remote = "origin",
     [string]$RepoUrl = "",
     [switch]$TriggerRpi,
-    [string]$RpiUrl = "http://thha.local:5000",
-    [string]$RpiIp = ""
+    [string]$RpiUrl = "http://rpi-harvester.local:5000",
+    [string]$RpiIp = "",
+    [switch]$SkipSyncCheck
 )
 
 $ErrorActionPreference = "Stop"
@@ -71,6 +72,19 @@ if (-not (Test-Path (Join-Path $RepoRoot ".git"))) {
     }
 }
 
+# 2b. Tu dong kiem tra dong bo cheo (BOM, Pinout, UART1, FK/IK, Soft Limit, FPS, scripts)
+if (-not $SkipSyncCheck) {
+    $SyncAuditScript = Join-Path $RepoRoot "scripts\verify_project_sync.py"
+    if (Test-Path $SyncAuditScript) {
+        Write-Host "[1b/4] Kiem tra dong bo cheo du an (verify_project_sync.py)..." -ForegroundColor Cyan
+        python $SyncAuditScript
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host "[LOI] Phat hien lech dong bo du an! Sua loi truoc khi push (hoac them -SkipSyncCheck)." -ForegroundColor Red
+            exit $LASTEXITCODE
+        }
+    }
+}
+
 # 3. Stage & commit thay doi (neu co)
 Write-Host "[2/4] Kiem tra & commit thay doi tai '$RepoRoot'..." -ForegroundColor Cyan
 & $GitExe add -A
@@ -92,7 +106,7 @@ if ($TriggerRpi) {
     $SyncEndpoint = "$($RpiUrl.TrimEnd('/'))/api/system/git-sync"
     Write-Host "[4/4] Gui yeu cau dong bo toi RPi: $SyncEndpoint ..." -ForegroundColor Cyan
     try {
-        $Resp = Invoke-RestMethod -Method Post -Uri $SyncEndpoint -ContentType "application/json" -Body "{}" -TimeoutSec 30
+        $Resp = Invoke-RestMethod -Method Post -Uri $SyncEndpoint -ContentType "application/json" -Body "{}" -TimeoutSec 60
         $GitInfo = $Resp.git_status
         if ($null -ne $GitInfo -and $GitInfo.is_git_repo) {
             $Br = if ($GitInfo.branch) { $GitInfo.branch } else { $Branch }

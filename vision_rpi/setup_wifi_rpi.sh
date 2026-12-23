@@ -61,7 +61,7 @@ if [[ "${SHOW_ONLY}" == "true" ]]; then
   echo "=== IP hien tai ==="
   hostname -I || true
   echo ""
-  echo "=== Trang thai avahi-daemon (thha.local) ==="
+  echo "=== Trang thai avahi-daemon (rpi-harvester.local) ==="
   systemctl is-active avahi-daemon 2>/dev/null || echo "inactive"
   echo ""
   echo "Luu y: Dung Hotspot 2.4 GHz de RPi 4B va ESP32-S3 cung ket noi."
@@ -114,7 +114,7 @@ else
   fi
 fi
 
-# Dam bao avahi-daemon bat de phan giai thha.local
+# Dam bao avahi-daemon bat de phan giai rpi-harvester.local
 systemctl enable --now avahi-daemon >/dev/null 2>&1 || true
 
 echo "[WIFI] Hoan tat! Neu dung Hotspot dien thoai, hay bat bang tan 2.4 GHz"

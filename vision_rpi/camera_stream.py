@@ -355,7 +355,7 @@ _INDEX_HTML = """<!DOCTYPE html>
         </label>
         <label class="field">
           <span>Tỷ số vi sai cua 180&deg;</span>
-          <input id="cfg-diff" type="number" min="0.500" max="3.000" step="0.005" value="1.520" data-standby-ctrl="1">
+          <input id="cfg-diff" type="number" min="1.000" max="3.000" step="0.005" value="1.520" data-standby-ctrl="1">
         </label>
       </div>
       <div class="btn-row">
@@ -1105,6 +1105,9 @@ def _apply_camera_controls(
     )
 
 
+_ACTIVE_CAMERA_SOURCE: Optional[Union[int, str]] = None
+
+
 def open_camera(
     source: Union[int, str] = CAMERA_SOURCE,
     width: int = FRAME_WIDTH,
@@ -1117,7 +1120,9 @@ def open_camera(
     fixed_exposure: int = FIXED_EXPOSURE_VALUE,
 ) -> cv2.VideoCapture:
     """Open USB webcam via V4L2 (Linux) or DSHOW (Windows), configure MJPG & locks."""
+    global _ACTIVE_CAMERA_SOURCE
     resolved_source = resolve_usb_camera_source(source)
+    _ACTIVE_CAMERA_SOURCE = resolved_source
     backend = get_capture_backend()
     cap = cv2.VideoCapture(resolved_source, backend)
     if not cap.isOpened():
@@ -1177,6 +1182,13 @@ def capture_still_frames(
 ) -> list[np.ndarray]:
     """Chụp chuỗi `num_frames` khung hình tĩnh (1280x720) an toàn đa luồng cho `VISION & IK`."""
     frames: list[np.ndarray] = []
+    effective_source: Union[int, str] = source
+    if isinstance(effective_source, str) and effective_source.strip().lower() == "auto":
+        effective_source = (
+            _ACTIVE_CAMERA_SOURCE
+            if _ACTIVE_CAMERA_SOURCE is not None
+            else resolve_usb_camera_source(effective_source)
+        )
     with _CAP_LOCK:
         prev_w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
         prev_h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -1186,7 +1198,7 @@ def capture_still_frames(
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(width))
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(height))
             _apply_camera_controls(
-                cap, source, disable_autofocus, fixed_focus, disable_auto_exposure, fixed_exposure
+                cap, effective_source, disable_autofocus, fixed_focus, disable_auto_exposure, fixed_exposure
             )
 
         for _ in range(max(1, flush_frames)):
@@ -1201,7 +1213,7 @@ def capture_still_frames(
             cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(prev_w))
             cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(prev_h))
             _apply_camera_controls(
-                cap, source, disable_autofocus, fixed_focus, disable_auto_exposure, fixed_exposure
+                cap, effective_source, disable_autofocus, fixed_focus, disable_auto_exposure, fixed_exposure
             )
 
     return frames
@@ -1673,7 +1685,7 @@ def _build_sensors_payload(
     return {
         "imu_odom": imu,
         "esp_telemetry": esp,
-        "esp_net": uart_info.get("esp_net"),
+        "esp_net": uart_info.get("esp_net") or ((ext_status or {}).get("uart") or {}).get("esp_net"),
         "drive_config": drive_cfg,
         "safety": {
             "estop_latched": estop_latched,
@@ -1884,9 +1896,9 @@ def run_github_sync(
 def get_rpi_network_info() -> dict[str, Any]:
     """Lấy thông tin mạng hiện tại của RPi 4B (non-blocking, an toàn trên cả Linux/Windows)."""
     try:
-        hostname = socket.gethostname() or "thha"
+        hostname = socket.gethostname() or "rpi-harvester"
     except OSError:
-        hostname = "thha"
+        hostname = "rpi-harvester"
 
     ipv4 = "127.0.0.1"
     try:
@@ -2255,7 +2267,11 @@ def _make_handler(
                 self._serve_json(503, {"error": "Camera 1 chưa sẵn sàng để chụp tĩnh."})
                 return
             det_obj = detector if detector is not None else _get_preview_detector()
-            num_frames = int(query.get("frames", ["3"])[0])
+            try:
+                num_frames = int(query.get("frames", [str(STILL_STABILIZE_FRAMES)])[0])
+            except ValueError:
+                self._serve_json(400, {"error": "Tham số 'frames' phải là số nguyên."})
+                return
             detections, still_frame = capture_and_detect_still(
                 cap=active_cap,
                 detector=det_obj,
@@ -2306,7 +2322,11 @@ def _make_handler(
                 if fusion_engine is not None
                 else _get_fusion_engine(detector=detector)
             )
-            num_frames = int(query.get("frames", [str(STILL_STABILIZE_FRAMES)])[0])
+            try:
+                num_frames = int(query.get("frames", [str(STILL_STABILIZE_FRAMES)])[0])
+            except ValueError:
+                self._serve_json(400, {"error": "Tham số 'frames' phải là số nguyên."})
+                return
             targets, tag_dets, fruit_dets, fq, still_frame = capture_and_fuse_still(
                 cap=active_cap,
                 engine=eng,

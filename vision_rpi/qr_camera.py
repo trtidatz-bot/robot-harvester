@@ -1,7 +1,7 @@
 """Luồng Camera 2 đọc mã QR trong khe ray 200mm (RPi V1.3 OV5647 CSI-2).
 
 Hỗ trợ:
-- Mặc định dùng `picamera2` trên Raspberry Pi 4B (`640x480 @ 60fps`, khóa phơi sáng ngắn 4000 us).
+- Mặc định dùng `picamera2` trên Raspberry Pi 4B (`640x480 @ 30fps`, `AeEnable=True`, `AeExposureMode=Short`, `EV=+0.7`; hỗ trợ `--qr-manual-exposure` `16000 us` dự phòng).
 - Khi truyền `--qr-source` cụ thể (VD `1` hoặc `/dev/video2`), dùng OpenCV để test bằng webcam USB trên PC.
 - Không crash khi chưa cắm camera CSI/USB: chuyển trạng thái `FAIL`, hiển thị khung
   `CAM2 OV5647: NOT DETECTED` trên `/video_feed_qr`, tự thử kết nối lại mỗi 3.0s và báo qua UART1.

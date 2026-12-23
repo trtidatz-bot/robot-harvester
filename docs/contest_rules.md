@@ -47,7 +47,7 @@
 | **Đường kính trái & Tag** | Giả định `D = 50–70 mm`, không đề cập Tag | **Quả `Ø80 mm` treo kèm `AprilTag 35×35 mm`** *(họ mã chưa chốt)* | Mở rộng ngàm kẹp lên `105–115 mm`; dùng `AprilTag` giải tọa độ 3D (`solvePnP` + `TAG_TO_FRUIT_OFFSET`) |
 | **Vai trò & vị trí thẻ QR** | Giả định dưới gốc cây | **Khả năng cao nằm giữa khe `200 mm` giữa 2 thanh ray như sa bàn mẫu; chỉ định vị cây** | `Camera RPi V1.3 (OV5647 5MP, CSI)` nhìn xuống khe `200 mm` xác định ID cây, không lấy tọa độ trái từ QR |
 | **Bố trí 2 sân thi đấu** | Để mở khả năng kết nối sang sân đối phương | **Hai sân đặt kế bên nhau, không nối ray** | Tập trung 100% sân nhà (**tối đa 15 trái**), đặt Soft Limit không vươn chạm sân bạn |
-| **Giỏ nhận trái tại điểm xuất phát** | Chưa có kích thước, giả định đặt sát mép ngoài ray | **Thùng `600×400` + ống trụ `Ø250`** (tạm lấy miệng **`Z = 400 mm`** theo `Sa_Ban_Sample.ipt`), mép thùng cách ray **`300 mm`** | Tâm ống cách tâm xe `660 mm`, cấm phóng trái; cơ cấu xả cần ra cao độ `> 400 mm` |
+| **Giỏ nhận trái tại điểm xuất phát** | Chưa có kích thước, giả định đặt sát mép ngoài ray | **Thùng `600×400` + ống trụ `Ø250`** (tạm lấy miệng **`Z = 400 mm`** theo `Sa_Ban_Sample.ipt`), mép thùng cách ray **`300 mm`** | Tâm ống cách tâm xe `660 mm`, cấm phóng trái; tay MK2 v2 gắp từng trái từ `Storage_Bin_3Lane` thả vào miệng ống `Ø250 mm` (`Z = 400 mm`) |
 
 ---
 
@@ -55,9 +55,9 @@
 
 | Phân hệ | Yêu cầu từ Thể lệ (Slide 7–10 & `Rules`) | Áp dụng cho hệ thống Robot Harvester |
 |---|---|---|
-| **Robot di động** | Di chuyển trên ray chữ O (đội tự chọn hướng); khởi động, dừng, đổi hướng và dừng ổn định khi thao tác; kích thước **đăng ký trước**; khối lượng **phù hợp khả năng chịu tải của đường ray** | Chạy 1 chiều cùng chiều kim đồng hồ; `4×` bánh xe tự vẽ CAD & in 3D PETG gờ trong nông `6–8 mm` (`D60mm`, tạm giữ kích thước Inventor `74 mm`) lồng `8×` vòng O-ring NBR (kèm đối trọng thép đáy khung); ray đặt trực tiếp trên sàn (`Z = 0..60 mm`, không có chân nâng) |
+| **Robot di động** | Di chuyển trên ray chữ O (đội tự chọn hướng); khởi động, dừng, đổi hướng và dừng ổn định khi thao tác; kích thước **đăng ký trước**; khối lượng **phù hợp khả năng chịu tải của đường ray** | Chạy 1 chiều cùng chiều kim đồng hồ; `4×` bánh xe tự vẽ CAD & in 3D PETG v2 (`D60mm`, vành gờ `D_flange = 100 mm`, dày dọc trục `7,0 mm`, sâu hướng kính `20 mm`, rộng `74 mm`, `F_out = 186,0 mm`; *sẽ rà lại biên ôm cua khi thu nhỏ Inventor*) lồng `8×` vòng O-ring NBR (kèm đối trọng thép đáy khung); ray đặt trực tiếp trên sàn (`Z = 0..60 mm`, không có chân nâng) |
 | **Cánh tay & Cơ cấu thu hoạch** | Bắt buộc có cánh tay hoặc cơ cấu thao tác (kẹp, móc/kéo, đẩy kết hợp hứng hoặc hút nếu an toàn); không bắt buộc tay công nghiệp nhiều DoF (`2–4 DoF` là phù hợp), thể hiện kiến thức *Robotics 1* (động học, truyền động, không gian làm việc, điều khiển) | EEZYbotARM MK2 (`3 DoF` + servo kẹp `MG996R` = 4 cơ cấu chấp hành), có tháo móc an toàn trục Z `+2,5 cm` và kiểm soát Soft Limit |
-| **Thị giác máy & AI** | Nhận dạng trái bằng **thị giác máy hoặc AI** là **bắt buộc** (màu sắc, hình dạng, ngưỡng màu, ROI, OpenCV, YOLO, CNN... không bắt buộc học sâu); nhận biết vị trí cây bằng **mã QR** hoặc cơ chế định vị được BTC chấp thuận | Kết hợp `Camera RPi V1.3 (OV5647 5MP, CSI)` (đọc QR trong khe `200 mm`) + `Logitech C930e/C930c` (CIE Lab / YOLOv8n + giải mã `AprilTag 35×35 mm` định vị 3D `solvePnP`) |
+| **Thị giác máy & AI** | Nhận dạng trái bằng **thị giác máy hoặc AI** là **bắt buộc** (màu sắc, hình dạng, ngưỡng màu, ROI, OpenCV, YOLO, CNN... không bắt buộc học sâu); nhận biết vị trí cây bằng **mã QR** hoặc cơ chế định vị được BTC chấp thuận | Kết hợp `Camera RPi V1.3 (OV5647 5MP, CSI)` (đọc QR trong khe `200 mm`) + `Logitech C930e/C930c` (mặc định thuần `AprilTag-Only` `35×35 mm` định vị 3D `solvePnP`; tùy chọn dự phòng `--enable-fruit` CIE Lab / YOLOv8n) |
 | **Thùng chứa & Giao trái** | Bắt buộc có thùng chứa tích hợp giữ trái ổn định, hạn chế rơi khi chạy/cua; đủ dung tích và cho phép giao trái vào giỏ tại điểm xuất phát theo quy trình đã đăng ký | Thùng 3 làn `Storage_Bin_3Lane` chứa **15–20 trái `Ø80 mm`** (không cửa xả); khi về đích cánh tay MK2 gắp từng trái từ thùng thả vào miệng ống `Ø250 mm` |
 
 ---
@@ -145,4 +145,4 @@ $$S = 10 \times N_{\text{nhà}} + 15 \times N_{\text{đối\_phương}} + B$$
   - **Thẻ `QR`** khả năng cao đặt ở giữa khe `200 mm` như sa bàn mẫu (chỉ định vị cây); `AprilTag 35×35 mm` treo cùng trái để quét tọa độ 3D.
 - **Còn mở cần chốt thêm:**
   1. **Chuẩn mã `AprilTag`, `TAG_TO_FRUIT_OFFSET` & định dạng chuỗi `QR`:** Họ mã `AprilTag` (`tag36h11`, `tag25h9`...) vẫn chưa chốt; vị trí treo tag so với tâm quả (`TAG_TO_FRUIT_OFFSET`) và định dạng chuỗi `QR` thực tế.
-  2. **Khối lượng trái mẫu `Ø80 mm` & phương án cố định trục bánh trước `Ø8`:** Xác nhận khối lượng trái mẫu để kiểm tra mô-men cuối cùng và chốt phương án cố định trục thép `Ø8` bánh trước (`Front_Axle_Shaft_8mm.ipt`, hiện `345 mm`).
+  2. **Khối lượng trái mẫu `Ø80 mm` & đợt thu nhỏ CAD Inventor (`merging.iam`):** Xác nhận khối lượng trái mẫu để kiểm tra mô-men cuối cùng, và hoàn tất lịch trình thu nhỏ kích thước Base 2 tầng `merging.iam` (*chưa chỉnh sửa CAD*; trục bánh trước `Ø8×345 mm` đã chốt bằng `4× long đền nhỏ M8` + `2× IC37256`).

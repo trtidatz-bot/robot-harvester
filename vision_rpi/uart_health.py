@@ -133,6 +133,49 @@ class ArmHomeAction(IntEnum):
     FOLD_ONLY = 4
 
 
+class NackErrCode(IntEnum):
+    """Mã lỗi MSG_NACK (0x02) đồng bộ firmware_esp32/include/uart_protocol.h."""
+
+    CRC = 0x01
+    LEN = 0x02
+    UNSUPPORTED = 0x03
+    LOCKED = 0x04
+    SOFT_LIMIT = 0x05
+
+
+class DriveMode(IntEnum):
+    """Chế độ chạy bánh sau CMD_DRIVE (0x30)."""
+
+    STOP = 0
+    CRUISE_PID = 1
+    SLOW_QR = 2
+    TEST_FWD = 3
+    TEST_REV = 4
+
+
+class DriveFlags(IntFlag):
+    """Cờ lệnh CMD_DRIVE (0x30)."""
+
+    NONE = 0x00
+    USE_IMU_CURVE_DIFF = 0x01
+
+
+class StopReason(IntEnum):
+    """Lý do lệnh CMD_STOP (0x31)."""
+
+    NORMAL = 0
+    SOFT_ESTOP = 1
+    CLEAR_ESTOP = 2
+
+
+class GripperAction(IntEnum):
+    """Hành động lệnh CMD_GRIPPER (0x41)."""
+
+    OPEN = 0
+    CLOSE = 1
+    CLOSE_AND_LIFT_25MM = 2
+
+
 class EspWifiState(IntEnum):
     """Trạng thái Wi-Fi/OTA trên ESP32-S3 (`0x23 MSG_NET_STATUS`)."""
 
@@ -321,9 +364,9 @@ def pack_esp_telemetry(telem: EspTelemetryPayload) -> bytes:
         _clamp_u8(telem.match_active),
         _clamp_u16(telem.match_elapsed_s),
         _clamp_u8(telem.hw_err_mask),
-        int(telem.arm_base_deg_x10),
-        int(telem.arm_sh_deg_x10),
-        int(telem.arm_el_deg_x10),
+        _clamp_i16(telem.arm_base_deg_x10),
+        _clamp_i16(telem.arm_sh_deg_x10),
+        _clamp_i16(telem.arm_el_deg_x10),
     )
 
 
@@ -770,7 +813,23 @@ class UartHealthReporter:
                         "attempts": attempt,
                         "error": None,
                     }
-                last_err = f"ESP32 trả NACK (err_code={int(code)})"
+                err_code = int(code)
+                last_err = f"ESP32 trả NACK (err_code={err_code})"
+                # Không retry lại đối với lỗi NACK vĩnh viễn
+                if err_code in (
+                    int(NackErrCode.UNSUPPORTED),
+                    int(NackErrCode.LOCKED),
+                    int(NackErrCode.SOFT_LIMIT),
+                ):
+                    return {
+                        "ok": False,
+                        "sent": True,
+                        "ack": False,
+                        "nack_err_code": err_code,
+                        "seq": seq,
+                        "attempts": attempt,
+                        "error": last_err,
+                    }
             else:
                 last_err = "Timeout chờ ACK từ ESP32"
 
@@ -806,9 +865,9 @@ class UartHealthReporter:
         with self._lock:
             cur_ratio = int(self._drive_config["diff_ratio_x1000"])
         if diff_ratio_x1000 is not None:
-            ratio_x1000 = max(500, min(5000, int(round(float(diff_ratio_x1000)))))
+            ratio_x1000 = max(1000, min(3000, int(round(float(diff_ratio_x1000)))))
         elif diff_ratio is not None:
-            ratio_x1000 = max(500, min(5000, int(round(float(diff_ratio) * 1000.0))))
+            ratio_x1000 = max(1000, min(3000, int(round(float(diff_ratio) * 1000.0))))
         else:
             ratio_x1000 = cur_ratio
 
@@ -888,9 +947,15 @@ class UartHealthReporter:
         frames = self._parser.feed(data)
         for rx_seq, msg_type, payload in frames:
             with self._lock:
+                was_connected = (
+                    self._last_rx_monotonic is not None
+                    and (ts - self._last_rx_monotonic) <= self.timeout_s
+                )
                 self._rx_count += 1
                 self._last_rx_monotonic = ts
                 self._uart_ever_connected = True
+                if not was_connected:
+                    self._drive_cfg_dirty = True
                 if msg_type == int(MsgType.MSG_ESP_TELEMETRY) and len(payload) == _ESP_TELEMETRY_STRUCT.size:
                     self._esp_telemetry = unpack_esp_telemetry(payload)
                 elif msg_type == int(MsgType.MSG_IMU_ODOM) and len(payload) == _IMU_ODOM_STRUCT.size:
@@ -994,15 +1059,27 @@ class UartHealthReporter:
                 self._last_rx_monotonic is not None
                 and (now - self._last_rx_monotonic) <= self.timeout_s
             )
-            telem_dict = asdict(self._esp_telemetry) if self._esp_telemetry is not None else None
-            imu_dict = imu_odom_to_dict(self._latest_imu_odom)
-            net_dict = esp_net_status_to_dict(self._latest_net_status)
+            has_cached_telem = (
+                self._esp_telemetry is not None
+                or self._latest_imu_odom is not None
+                or self._latest_net_status is not None
+            )
+            telemetry_stale = (not esp32_connected) and has_cached_telem
+            if esp32_connected:
+                telem_dict = asdict(self._esp_telemetry) if self._esp_telemetry is not None else None
+                imu_dict = imu_odom_to_dict(self._latest_imu_odom)
+                net_dict = esp_net_status_to_dict(self._latest_net_status)
+            else:
+                telem_dict = None
+                imu_dict = None
+                net_dict = None
             return {
                 "pyserial_available": serial is not None,
                 "port": self.port,
                 "baudrate": self.baudrate,
                 "port_open": self._ser is not None,
                 "esp32_connected": esp32_connected,
+                "telemetry_stale": telemetry_stale,
                 "uart_ever_connected": self._uart_ever_connected,
                 "tx_count": self._tx_count,
                 "rx_count": self._rx_count,

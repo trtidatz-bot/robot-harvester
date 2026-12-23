@@ -121,6 +121,10 @@ void stopApIfActive() {
   WiFi.softAPdisconnect(true);
   WiFi.mode(WIFI_STA);
   g_apActive = false;
+  if (g_phase == NetPhase::AP_FALLBACK) {
+    g_phase              = NetPhase::IDLE_OFF;
+    g_failedSinceApCount = 0;
+  }
   Serial.println(F("[OTA] SoftAP rescue stopped."));
 }
 

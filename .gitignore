@@ -51,9 +51,13 @@ datasets/
 # --- CAD bản nháp, media & file export nặng ---
 cad/drafts/
 cad/media/
+cad/demo/
+cad/temp/
 cad/step/
 cad/stl/
+OldVersions/
 Inventor/OldVersions/
+vision_rpi/models/*.onnx
 
 # --- OS metadata & Cloud Sync temp ---
 .DS_Store

@@ -30,7 +30,7 @@ Bạn là **Kiến trúc sư hệ thống & Kỹ sư Động học (môn Kỹ th
    - Thiết lập **Soft Limit** (góc khớp min/max đồng bộ v2: $\theta_{\text{base}} \in [-185^\circ, +185^\circ]$, $\theta_1 \in [-36^\circ, +140^\circ]$, $\theta_2 \in [-115^\circ, +70^\circ]$, bán kính vươn tối đa, khoảng tránh va chạm thân xe/thùng/cây/sân đối phương) và tính đủ dự phòng cho thao tác **nhấc thẳng trục Z `+2.5 cm` tháo móc** trước khi xoay đế nhằm chống đâm đổ cây và chống lật xe.
 5. **Chốt các thông số sa bàn còn mở:**
    - Đã chốt/tạm chốt: **không có chân nâng ray** (`Z_rail_top = 60 mm`), miệng ống trụ `Ø250 mm` tạm lấy **`Z = 400 mm` từ sàn (`340 mm` trên đỉnh ray)** theo `Inventor/Sa_Ban_Sample.ipt`, trái treo ngẫu nhiên trên cây `H = 900/1200 mm`, thẻ `QR` khả năng cao đặt giữa khe ray `200 mm`.
-   - Theo dõi cập nhật vào `docs/` + `PROJECT_CONTEXT.md` ngay khi chốt: (1) họ mã `AprilTag` (`tag36h11`, `tag25h9`...) & `TAG_TO_FRUIT_OFFSET`; (2) định dạng chuỗi `QR` thực tế; (3) khối lượng trái mẫu `Ø80 mm` & phương án cố định trục bánh trước `Ø8`.
+   - Theo dõi cập nhật vào `docs/` + `PROJECT_CONTEXT.md` ngay khi chốt: (1) họ mã `AprilTag` (`tag36h11`, `tag25h9`...) & `TAG_TO_FRUIT_OFFSET`; (2) định dạng chuỗi `QR` thực tế; (3) khối lượng trái mẫu `Ø80 mm`; (4) kết quả sau đợt **thu nhỏ CAD Inventor (`merging.iam`, chưa chỉnh sửa)** để đồng bộ lại `Z_deck`, `L_wb`/gờ bánh (`D_flange`) và `Z_shoulder`. *(Trục bánh trước `Ø8×345 mm` đã chốt bằng `4× Washer_M8` + `2× IC37256`.)*
 
 ## Chuẩn đầu ra
 - Tài liệu trong `docs/` phải rõ ràng, có bảng thông số, đơn vị đo (mm, cm, độ, rad, ms, baud), công thức toán học kiểm chứng được và nhất quán tuyệt đối với `PROJECT_CONTEXT.md` và `AGENTS.md`.

@@ -76,7 +76,7 @@ class _MockSerial:
 
 
 class TestImuAndCommandProtocol(unittest.TestCase):
-    """Kiểm tra struct 34B MSG_IMU_ODOM, 7 hàm pack_cmd_* và UartHealthReporter ACK."""
+    """Kiểm tra struct 34B MSG_IMU_ODOM, 6 hàm pack_cmd_* và UartHealthReporter ACK."""
 
     def test_imu_odom_34_bytes_roundtrip_and_dict(self) -> None:
         from uart_health import (
@@ -251,6 +251,123 @@ class TestImuAndCommandProtocol(unittest.TestCase):
             self.assertTrue(ack_res["sent"])
             self.assertTrue(ack_res["ack"])
             self.assertEqual(ack_res["ack_msg_type"], int(MsgType.CMD_DRIVE))
+        finally:
+            stop_rx.set()
+            rx_thread.join(timeout=1.0)
+
+    def test_uart_disconnect_clears_stale_telemetry_and_clamps_diff_ratio(self) -> None:
+        from uart_health import (
+            EspNetStatusPayload,
+            EspOtaFlags,
+            EspTelemetryPayload,
+            EspWifiState,
+            MsgType,
+            UartHealthReporter,
+            pack_esp_net_status,
+            pack_esp_telemetry,
+            pack_frame,
+        )
+
+        reporter = UartHealthReporter(port="COM_NONE", timeout_s=0.5)
+        now = time.monotonic()
+        reporter.process_rx_bytes(
+            pack_frame(
+                1,
+                MsgType.MSG_ESP_TELEMETRY,
+                pack_esp_telemetry(EspTelemetryPayload(match_active=1, match_elapsed_s=42)),
+            ),
+            now=now,
+        )
+        reporter.process_rx_bytes(
+            pack_frame(
+                2,
+                MsgType.MSG_NET_STATUS,
+                pack_esp_net_status(
+                    EspNetStatusPayload(
+                        wifi_state=int(EspWifiState.STA_CONNECTED),
+                        ota_flags=int(EspOtaFlags.OTA_READY),
+                        ip_v4=bytes((192, 168, 137, 50)),
+                        rssi_dbm=-55,
+                        wifi_profile_idx=0,
+                        ota_port=3232,
+                    )
+                ),
+            ),
+            now=now,
+        )
+        st_live = reporter.get_status()
+        self.assertTrue(st_live["esp32_connected"])
+        self.assertFalse(st_live["telemetry_stale"])
+        self.assertIsNotNone(st_live["esp_telemetry"])
+        self.assertIsNotNone(st_live["esp_net"])
+
+        # Giả lập quá hạn timeout UART1 -> phải xóa dữ liệu cũ để không treo HTTP 403 / IP cũ
+        reporter._last_rx_monotonic = time.monotonic() - 10.0
+        st_dead = reporter.get_status()
+        self.assertFalse(st_dead["esp32_connected"])
+        self.assertTrue(st_dead["telemetry_stale"])
+        self.assertIsNone(st_dead["esp_telemetry"])
+        self.assertIsNone(st_dead["imu_odom"])
+        self.assertIsNone(st_dead["esp_net"])
+
+        # Clamp diff_ratio_x1000 khớp firmware [1000, 3000]
+        r_low = reporter.set_drive_config(250, max_pwm_pct=80, diff_ratio_x1000=500)
+        self.assertEqual(r_low["drive_config"]["diff_ratio_x1000"], 1000)
+        r_high = reporter.set_drive_config(250, max_pwm_pct=80, diff_ratio_x1000=5000)
+        self.assertEqual(r_high["drive_config"]["diff_ratio_x1000"], 3000)
+
+    def test_send_command_does_not_retry_on_permanent_nack(self) -> None:
+        from uart_health import (
+            FrameParser,
+            MsgType,
+            NackErrCode,
+            UartHealthReporter,
+            pack_cmd_drive,
+            pack_frame,
+        )
+
+        class _NackSerial(_MockSerial):
+            def write(self, data: bytes) -> int:
+                raw = bytes(data)
+                with self._lock:
+                    self.written_frames.append(raw)
+                for seq, _msg_type, _payload in FrameParser().feed(raw):
+                    nack = pack_frame(
+                        seq,
+                        MsgType.MSG_NACK,
+                        struct.pack("<BB", seq & 0xFF, int(NackErrCode.LOCKED)),
+                    )
+                    with self._lock:
+                        self._rx_buf.extend(nack)
+                        self.in_waiting = len(self._rx_buf)
+                return len(raw)
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        mock_ser = _NackSerial(auto_ack=False)
+        reporter._ser = mock_ser
+        stop_rx = threading.Event()
+
+        def _pump_rx() -> None:
+            while not stop_rx.is_set():
+                chunk = mock_ser.read(64)
+                if chunk:
+                    reporter.process_rx_bytes(chunk)
+                else:
+                    time.sleep(0.005)
+
+        rx_thread = threading.Thread(target=_pump_rx, daemon=True)
+        rx_thread.start()
+        try:
+            res = reporter.send_command(
+                int(MsgType.CMD_DRIVE),
+                pack_cmd_drive(250, mode=3),
+                wait_ack=True,
+                timeout_s=0.3,
+                retries=3,
+            )
+            self.assertFalse(res["ok"])
+            self.assertEqual(res["attempts"], 1)
+            self.assertEqual(res["nack_err_code"], int(NackErrCode.LOCKED))
         finally:
             stop_rx.set()
             rx_thread.join(timeout=1.0)

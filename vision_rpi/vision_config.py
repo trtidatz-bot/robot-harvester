@@ -134,6 +134,14 @@ CAM_QR_MIN_STABLE_FPS: float = 15.0
 CAM_MAX_CONSECUTIVE_FAILS: int = 10
 CAM_RECONNECT_INTERVAL_S: float = 3.0
 
+# Thông số sa bàn & thi đấu (SSOT: AGENTS.md, docs/arena_specs.md, firmware_esp32/include/pinout.h)
+NUM_TREES: int = 3
+L_STRAIGHT_MM: float = 2400.0
+MATCH_CUTOFF_SEC: int = 230
+MATCH_DURATION_SEC: int = 300
+# Cao độ mặt sàn Base v2 gốc (sẽ cập nhật lại sau đợt thu nhỏ CAD Inventor merging.iam)
+Z_DECK_MM: float = 150.0
+
 # Thông số UART1 phần cứng RPi 4B <-> ESP32-S3
 UART_DEFAULT_PORT: str = "/dev/serial0"
 UART_BAUDRATE: int = 115200

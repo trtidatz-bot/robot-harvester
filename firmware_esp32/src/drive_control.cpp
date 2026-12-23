@@ -34,9 +34,9 @@ pcnt_unit_handle_t s_pcntLeft  = nullptr;
 pcnt_unit_handle_t s_pcntRight = nullptr;
 #endif
 
-// Configurable drive parameters (from CMD_SET_SPEED_CFG)
-uint16_t s_cfgCruiseMmS   = 350U;
-uint8_t  s_cfgMaxPwmPct   = 75U;
+// Configurable drive parameters (aligned with vision_rpi/uart_health.py defaults)
+uint16_t s_cfgCruiseMmS   = 250U;
+uint8_t  s_cfgMaxPwmPct   = 80U;
 float    s_cfgDiffRatio   = DIFF_CURVE_RATIO;
 
 // Active command state
@@ -440,8 +440,7 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched) {
   // 4. 180-deg curve differential compensation (clockwise track => Left wheel is outer)
   float targetLMmS = baseTargetMmS;
   float targetRMmS = baseTargetMmS;
-  const bool useCurveDiff = ((s_cmdFlags & DRIVE_FLAG_USE_IMU_CURVE_DIFF) != 0U) ||
-                            (s_mode == DRIVE_CRUISE_PID);
+  const bool useCurveDiff = ((s_cmdFlags & DRIVE_FLAG_USE_IMU_CURVE_DIFF) != 0U);
   if (inCurve180 && useCurveDiff && (s_mode == DRIVE_CRUISE_PID || s_mode == DRIVE_SLOW_QR)) {
     const float r = s_cfgDiffRatio;
     targetLMmS = baseTargetMmS * ((2.0f * r) / (r + 1.0f));

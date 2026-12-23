@@ -36,9 +36,9 @@ Tham chieu chi tiet: docs/wiring_architecture.md | wiring_diagram.html | wiring_
 ------------------------------------------------------------------------------------------------
   Truc canh tay       | Vi buoc | MS1 | MS2 | MS3 | Vref (khong tai) | STEP   | DIR    | EN chung
   --------------------+---------+-----+-----+-----+------------------+--------+--------+---------
-  De xoay (17HS4401)  |  1/16   | OFF | OFF | ON  | 0.35-0.40V (0.7A)| GPIO42 | GPIO41 | GPIO48
-  Khop Vai (1:14)     |  1/16   | OFF | OFF | ON  | 0.40-0.45V (0.8A)| GPIO40 | GPIO39 | GPIO48
-  Khop Khuyu (1:14)   |  1/16   | OFF | OFF | ON  | 0.40-0.45V (0.8A)| GPIO47 | GPIO38 | GPIO48
+  De xoay (17HS4401)  |  1/16   | OFF | OFF | ON  | 0.35-0.40V(0.7-0.8A)| GPIO42 | GPIO41 | GPIO48
+  Khop Vai (1:14)     |  1/16   | OFF | OFF | ON  | 0.40-0.45V(0.8-0.9A)| GPIO40 | GPIO39 | GPIO48
+  Khop Khuyu (1:14)   |  1/16   | OFF | OFF | ON  | 0.40-0.45V(0.8-0.9A)| GPIO47 | GPIO38 | GPIO48
   (Tuy chon vi buoc 1/32: gat MS1/MS2/MS3 = ON/ON/ON. Mach RST-SLP de ZIN, KHONG CAT!)
 
   CANH BAO: 1) Cam DRV8825 DUNG CHIEU: vit Vref nam phia chan EN (khop chu EN/DIR/VMOT/GND)!
@@ -61,7 +61,7 @@ KHOI 1 - HE THONG NGUON 3 NHANH, STAR GROUND & CHO CHUA TU HOA (6 HANG MUC: 1.16
 [ ] [1.17 Pin 4S - Cuc +] -----> [1.16 LAY37-02ZS - NC1/NC2 in] | AWG14 Do | Qua giac XT60E-F (1.23)
 [ ] [1.16 LAY37-02ZS - NC out]-> [Thanh cai +14.8V Nhanh 1] | AWG14 Do | Cat cung toan xe (2NC)
 [ ] [1.17 Pin 4S - Cuc -] -----> [Diem Star Ground 0V]       | AWG14 Den| Mass goc duy nhat (XT60)
-[ ] [1.17 Pin 4S - Cong sac] -----> [1.18 Adapter Sac 16.8V 2A] | Sac pin  | Do cell <0.02V (da bo BX100)
+[ ] [1.17 Pin 4S - Cong sac] --> [1.18 Adapter Sac 16.8V 2A] | Sac pin  | Cell <0.02V (bo BX100)
 [ ] [Thanh cai +14.8V] --------> [1.20 Buck XL4016E1 - IN+]  | AWG16 Do | Nhanh 2 rieng cho Servo
 [ ] [Diem Star Ground] --------> [1.20 Buck XL4016E1 - IN-]  | AWG16 Den| Mass chung
 [ ] [1.20 XL4016E1 - OUT+ 6.0V]-> [Thanh cai +6.00V Nhanh 2] | AWG16 Cam| Khoa cung 6.00V bang keo
@@ -71,7 +71,7 @@ KHOI 1 - HE THONG NGUON 3 NHANH, STAR GROUND & CHO CHUA TU HOA (6 HANG MUC: 1.16
 [ ] [1.21 WH-468 - OUT+ 5.0V] -> [Thanh cai +5.00V Nhanh 3]  | AWG16 Van| Ap co dinh, khong tro
 [ ] [1.21 WH-468 - OUT-] ------> [Diem Star Ground]          | AWG16 Den| Mass chung Nhanh 3
 [ ] [Chua cho - Nhanh 1 14.8V] -> [2x2200uF 35V+TVS+1kR 2W]  | Bo sung  | GAN TRUOC KHI TEST NANG!
-[ ] [Chua cho - Nhanh 2 6.00V] -> [1x2200uF 25V + Tu 104]    | Bo sung  | Sat MG996R kep chong sut ap
+[ ] [Chua cho - Nhanh 2 6.00V] -> [1x2200uF 25V + Tu 104]   | Bo sung  | Sat MG996R kep (chong sut)
 [ ] [Chua cho - Nhanh 3 5.00V] -> [1x470uF 16V + Tu 104]     | Bo sung  | Sat USB-C Pi & ESP32 5V
 
 ------------------------------------------------------------------------------------------------
@@ -115,7 +115,7 @@ KHOI 3 - DI CHUYEN BAM RAY & TRUYEN DONG 2 BANH SAU (2 HANG MUC: A2, A3)
 [ ] [A2 Enc Phai - Kenh A / B]-> [1.03 ESP32 - GPIO12/GPIO13]| 3.3V PCNT| Khong dua 5V truc tiep!
 
 ------------------------------------------------------------------------------------------------
-KHOI 4 - CANH TAY EEZYBOTARM MK2 & THUNG XA (6 HANG MUC: 1.04a, 1.04b, 1.05, 1.06, 1.07, A6)
+KHOI 4 - CANH TAY EEZYBOTARM MK2 & THUNG CHUA 3 LAN (6: 1.04a, 1.04b, 1.05, 1.06, 1.07, A6)
 ------------------------------------------------------------------------------------------------
 [ ] [Thanh cai +14.8V] --------> [1.07 3x De driver - VMOT]  | AWG18 Do | Chung nguon dong luc 14.8V
 [ ] [Diem Star Ground] --------> [1.07 3x De driver - GND]   | AWG18 Den| Ca GND VMOT & GND logic
@@ -138,21 +138,21 @@ KHOI 5 - MCU ESP32-S3 N8R2, CAM BIEN & GIAO DIEN UI (4 HANG MUC: 1.03, A7, 1.09,
 [ ] [Diem Star Ground WH-468] -> [1.03 ESP32-S3 - GND]       | AWG20 Den| Star Ground
 [ ] [Thanh cai +5.00V WH-468] -> [A7 MPU6050 GY-521 - VCC]   | AWG22 Van| Cap 5V cho LDO 3.3V noi
 [ ] [Diem Star Ground] --------> [A7 MPU6050 GY-521 - GND]   | AWG22 Den| Day xoan ~30-35cm xa IBT-2
-[ ] [1.03 ESP32 - GPIO8/9] <---> [A7 MPU6050 - SDA/SCL]      | Wire 100k| 0x68 (pullup 3.3V, xoan GND)
-[ ] [1.09 KW12-3 #0 De xoay] --> [1.03 ESP32 - GPIO1 & GND]  | NC -> GND| INPUT_PULLUP, ho day = HIGH
-[ ] [1.09 KW12-3 #1 Khop Vai] -> [1.03 ESP32 - GPIO2 & GND]  | NC -> GND| INPUT_PULLUP, ho day = HIGH
-[ ] [1.09 KW12-3 #2 Khop Khuyu]> [1.03 ESP32 - GPIO19 & GND] | NC -> GND| INPUT_PULLUP (tat USB OTG)
-[ ] [1.15 Nut LA16-11 Start] --> [1.03 ESP32 - GPIO0 & GND]  | NO + GND | INPUT_PULLUP, ko giu boot
-[ ] [Giam sat Web Read-Only] --> [http://thha.local:5000/]   | UART1+WiF| Bao loi Cam1/Cam2/IMU len web
+[ ] [1.03 ESP32 - GPIO8/9] <---> [A7 MPU6050 - SDA/SCL]     | Wire 100k| 0x68 (pullup 3.3V, xoan)
+[ ] [1.09 KW12-3 #0 De xoay] --> [1.03 ESP32 - GPIO1 & GND] | NC -> GND| INPUT_PULLUP, ho = HIGH
+[ ] [1.09 KW12-3 #1 Khop Vai] -> [1.03 ESP32 - GPIO2 & GND] | NC -> GND| INPUT_PULLUP, ho = HIGH
+[ ] [1.09 KW12-3 #2 Khop Khuyu]> [1.03 ESP32 - GPIO19 & GND]| NC -> GND| INPUT_PULLUP (tat OTG)
+[ ] [1.15 Nut LA16-11 Start] --> [1.03 ESP32 - GPIO0 & GND] | NO + GND | INPUT_PULLUP, ko giu boot
+[ ] [Web Read-Only] -----------> [http://rpi-harvester.local:5000/] | UART1 | Cam1/Cam2/IMU
 
 ------------------------------------------------------------------------------------------------
 KHOI 6 - CO KHI KHONG NOI DAY & LAP RAP CHONG NHIEU (8 HANG MUC: 1.24, 2.01..2.03, 2.05..2.08)
 ------------------------------------------------------------------------------------------------
-[ ] [1.24 Oc M2/M2.5/M3/M4/M5]-> [1.09 3x KW12-3 & khung PETG]| Inox 304 | Bat chac 3 cong tac hanh trinh
-[ ] [2.05 In 3D PETG] ---------> [Khung, tru, MK2, 4 banh]   | Voi 0.6  | Tai ga KW12-3 + vau E-Stop
-[ ] [2.06 8x O-ring NBR] ------> [Ranh mat lan 4 banh PETG]  | ID 55x3.5| Bam chong truot ray thep (2 ranh/banh)
-[ ] [2.07 Khop noi 6mm + 608ZZ] -> [Banh sau/truoc + 2x Khoa 8mm + 4x Long den M8] | IC37256
-[ ] [2.01 Dai GT2 20T/60T] ----> [1.05 De xoay + 2.02 51106] | Ty so 1:3| Giam toc de xoay MK2
-[ ] [2.03 6x608ZZ + 10x624ZZ] -> [Cac khop canh tay MK2]     | Truc inox| Triet tieu do ro 4 khau
-[ ] [2.08 Mut EVA + Doi trong] -> [Vau E-Stop, ngam, day xe] | Hoan thien| Decal bong mang xa 14 do (bo keo AB)
+[ ] [1.24 Oc M2/M2.5/M3/M4/M5]-> [1.09 3x KW12-3 & khung]   | Inox 304 | Bat chac 3 cong tac KW12-3
+[ ] [2.05 In 3D PETG] ---------> [Khung, tru, MK2, 4 banh]  | Voi 0.6  | Tai ga KW12-3 + vau E-Stop
+[ ] [2.06 8x O-ring NBR] ------> [Ranh mat lan 4 banh]      | ID 55x3.5| Bam ray thep (2 ranh/banh)
+[ ] [2.07 Khop noi 6mm + 608ZZ]-> [Banh + 2x Khoa 8 + 4x M8]| IC37256  | Co dinh truc truoc 345mm
+[ ] [2.01 Dai GT2 20T/60T] ----> [1.05 De xoay + 2.02 51106]| Ty so 1:3| Giam toc de xoay MK2
+[ ] [2.03 6x608ZZ + 10x624ZZ] -> [Cac khop canh tay MK2]    | Truc inox| Triet tieu do ro 4 khau
+[ ] [2.08 Mut EVA + Doi trong]-> [Vau E-Stop, ngam, day xe] | Hoan th. | Thung 3 lan 14 do (bo AB)
 ================================================================================================

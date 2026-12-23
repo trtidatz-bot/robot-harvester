@@ -3,7 +3,7 @@
 Sử dụng thuần OpenCV (`cv2.QRCodeEncoder_create`) + NumPy để không phụ thuộc thêm gói ngoài:
   python vision_rpi/qr_test_tool.py generate-sheet
   python vision_rpi/qr_test_tool.py verify-sheet
-  python vision_rpi/qr_test_tool.py watch --url http://thha.local:5000 --interval 0.25
+  python vision_rpi/qr_test_tool.py watch --url http://rpi-harvester.local:5000 --interval 0.25
 """
 
 from __future__ import annotations
@@ -158,7 +158,7 @@ def verify_qr_sheet(
 
 
 def watch_qr_api(
-    base_url: str = "http://thha.local:5000",
+    base_url: str = "http://rpi-harvester.local:5000",
     interval_s: float = 0.25,
     duration_s: float = 0.0,
 ) -> int:
@@ -219,7 +219,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     p_ver.add_argument("--path", type=Path, default=DEFAULT_QR_SHEET_PATH, help="Đường dẫn ảnh PNG cần kiểm tra")
 
     p_watch = sub.add_parser("watch", help="Theo dõi trực tiếp /api/qr từ RPi trong lúc quét thử")
-    p_watch.add_argument("--url", default="http://thha.local:5000", help="URL gốc của dashboard RPi")
+    p_watch.add_argument("--url", default="http://rpi-harvester.local:5000", help="URL gốc của dashboard RPi")
     p_watch.add_argument("--interval", type=float, default=0.25, help="Chu kỳ poll giây")
     p_watch.add_argument("--duration", type=float, default=0.0, help="Giới hạn thời gian chạy (0 = vô hạn)")
 

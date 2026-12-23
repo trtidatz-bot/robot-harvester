@@ -1,6 +1,6 @@
 # Đặc tả Giao thức UART1 Cứng (`RPi 4B <-> ESP32-S3`) & Trạng thái Hệ thống
 
-- **Phạm vi:** Liên kết giao tiếp hai chiều theo thời gian thực giữa **Raspberry Pi 4 Model B** (Thị giác kép + FSM *Look-then-Move*) và **ESP32-S3-DevKitC-1 N8R2** (Chấp hành + Cảm biến). *(Trạng thái hệ thống hiển thị tập trung trên Web Dashboard `http://thha.local:5000/` & Serial ESP32; dùng `3× công tắc hành trình KW12-3` cho Homing và `1× MG996R` tại hàm kẹp.)*
+- **Phạm vi:** Liên kết giao tiếp hai chiều theo thời gian thực giữa **Raspberry Pi 4 Model B** (Thị giác kép + FSM *Look-then-Move*) và **ESP32-S3-DevKitC-1 N8R2** (Chấp hành + Cảm biến). *(Trạng thái hệ thống hiển thị tập trung trên Web Dashboard `http://rpi-harvester.local:5000/` & Serial ESP32; dùng `3× công tắc hành trình KW12-3` cho Homing và `1× MG996R` tại hàm kẹp.)*
 - **Trạng thái:** **ĐÃ KHÓA CHUẨN (Gate 1 SSOT)** — đồng bộ giữa `docs/wiring_architecture.md`, `vision_rpi/uart_health.py`, và `firmware_esp32/include/uart_protocol.h`.
 
 ---
@@ -47,7 +47,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | Tham số | Giá trị chuẩn | Hành vi áp dụng |
 |---|---:|---|
 | **Bản tin `MSG_ACK` (`0x01`)** | Payload `2 bytes` | `<BB`: `(ack_seq, ack_msg_type)` xác nhận nhận đúng CRC |
-| **Bản tin `MSG_NACK` (`0x02`)** | Payload `2 bytes` | `<BB`: `(nack_seq, err_code)` báo lỗi CRC/độ dài/không hỗ trợ |
+| **Bản tin `MSG_NACK` (`0x02`)** | Payload `2 bytes` | `<BB`: `(nack_seq, err_code)` — `0x01=CRC`, `0x02=LEN`, `0x03=UNSUPPORTED`, `0x04=LOCKED`, `0x05=SOFT_LIMIT` |
 | **Timeout chờ `ACK`** | **`100 ms`** | Áp dụng cho các gói điều khiển (`CMD_*`) hoặc gói yêu cầu xác nhận |
 | **Số lần gửi lại (`Retry`)** | **`3` lần** | Sau 3 lần không nhận `ACK`, chuyển trạng thái cảnh báo mất đồng bộ |
 | **Chu kỳ Heartbeat / Health** | **`1000 ms` (`1 Hz`)** | RPi gửi `MSG_VISION_HEALTH` mỗi `1.0s` (và **gửi ngay lập tức** nếu trạng thái camera đổi); ESP32 gửi `MSG_ESP_TELEMETRY` phản hồi |
@@ -80,7 +80,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `0` | `cam_main_status` | `uint8` | Camera 1 (`Logitech C930e` USB): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
 | `1` | `cam_qr_status` | `uint8` | Camera 2 (`RPi V1.3 OV5647` CSI): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
 | `2..3` | `cam_main_fps_x10` | `uint16` | FPS Camera 1 nhân `10` (VD: `300` = `30.0 fps`) |
-| `4..5` | `cam_qr_fps_x10` | `uint16` | FPS Camera 2 nhân `10` (VD: `600` = `60.0 fps`) |
+| `4..5` | `cam_qr_fps_x10` | `uint16` | FPS Camera 2 nhân `10` (VD: `300` = `30.0 fps`) |
 | `6` | `tag_count` | `uint8` | Số lượng `AprilTag 35×35 mm` đang nhận diện (`0..255`) |
 | `7` | `qr_tree_id` | `uint8` | ID cây QR gần nhất (`0` nếu chưa đọc được cây nào) |
 | `8` | `fsm_state` | `uint8` | `0=BOOT`, `1=READY`, `2=CRUISE`, `3=STOP_AT_TREE`, `4=VISION_IK`, `5=PICK_DEPOSIT`, `6=CUTOFF_RETURN`, `7=DONE`, `255=FAULT` |
@@ -91,7 +91,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 > - `INIT (0)`: Đang khởi tạo thiết bị (chưa quá thời gian chờ khởi động).
 > - `OK (1)`: Đọc khung hình liên tục, FPS $\ge$ ngưỡng tối thiểu (`C930e >= 10.0 fps`, `OV5647 >= 15.0 fps`).
 > - `UNSTABLE (2)`: Kết nối mở được nhưng FPS sụt dưới ngưỡng ổn định hoặc rớt `1..9` khung hình liên tiếp.
-> - `FAIL (3)`: Không tìm thấy thiết bị, lỗi mở camera lúc khởi động hoặc rớt $\ge 10$ khung hình liên tiếp (`CAM_MAX_CONSECUTIVE_FAILS = 10`). Khi `FAIL`, RPi không crash mà tự thử kết nối lại mỗi `3.0s` và gửi trạng thái qua `0x11 MSG_VISION_HEALTH` để báo ngay lên Web Dashboard `http://thha.local:5000/` & Serial ESP32.
+> - `FAIL (3)`: Không tìm thấy thiết bị, lỗi mở camera lúc khởi động hoặc rớt $\ge 10$ khung hình liên tiếp (`CAM_MAX_CONSECUTIVE_FAILS = 10`). Khi `FAIL`, RPi không crash mà tự thử kết nối lại mỗi `3.0s` và gửi trạng thái qua `0x11 MSG_VISION_HEALTH` để báo ngay lên Web Dashboard `http://rpi-harvester.local:5000/` & Serial ESP32.
 
 ### 4.2. Chi tiết `0x21 MSG_ESP_TELEMETRY` (`10 bytes`, struct `<BHBhhh`)
 
@@ -141,6 +141,6 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 
 ---
 
-## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://thha.local:5000/`)
+## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://rpi-harvester.local:5000/`)
 
-Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `AprilTag`, `QR tree ID`, mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard Read-Only `http://thha.local:5000/` (`/api/status`, `/api/sensors`, `/api/system/network`) và Serial debug của ESP32-S3.
+Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `AprilTag`, `QR tree ID`, mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard Read-Only `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors`, `/api/system/network`) và Serial debug của ESP32-S3.

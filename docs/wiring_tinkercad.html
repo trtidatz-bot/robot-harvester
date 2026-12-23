@@ -662,7 +662,7 @@
             &bull; <strong>Bước 1 (Đo nguội):</strong> Chưa cắm pin XT60, đo thông mạch đảm bảo mọi thanh cái <code>14.8V / 6.0V / 5.0V / 3.3V</code> không chạm chập về GND.<br/>
             &bull; <strong>Bước 2 (Chỉnh 6.00V &amp; Vref không tải):</strong> Rút giắc 1x MG996R &amp; 3x NEMA 17 &rarr; chỉnh XL4016E1 đúng <code>6.00V &plusmn; 0.05V</code> khóa keo; chỉnh vít <code>Vref DRV8825 = 0.35–0.45V</code> trước khi cắm motor.<br/>
             &bull; <strong>Bước 3 (Kiểm tra 5V):</strong> Đo ngõ ra WH-468 đạt <code>4.95–5.15V</code> trước khi cắm USB-C vào RPi 4B và 5V vào ESP32-S3.<br/>
-            &bull; <strong>Bước 4 (Khóa tốc độ &amp; Giám sát Live):</strong> Giữ <code>max_PWM &le; 80%</code> cho JGB37-520; giữ Wi-Fi bật dạng <strong>Read-Only Live 2 Camera</strong> tại <code>http://thha.local:5000/</code> và đồng bộ trạng thái qua UART1 (OTA chỉ chạy ở STANDBY).
+            &bull; <strong>Bước 4 (Khóa tốc độ &amp; Giám sát Live):</strong> Giữ <code>max_PWM &le; 80%</code> cho JGB37-520; giữ Wi-Fi bật dạng <strong>Read-Only Live 2 Camera</strong> tại <code>http://rpi-harvester.local:5000/</code> và đồng bộ trạng thái qua UART1 (OTA chỉ chạy ở STANDBY).
           </div>
         </div>
       </div>
@@ -695,7 +695,7 @@ const MODULES = [
     "h": 125,
     "note": "Nguồn chính Li-ion 4S (14.8V danh định, 16.8V đầy) qua giắc XT60E-F. Kèm Adapter sạc 16.8V 2A (đã bỏ BX100).",
     "pins": [
-      { "id": "POS", "label": "+14.8V (XT60)", "dx": 250, "dy": 46, "side": "right", "volt": "14.8V", "note": "Cực dương tổng vào E-Stop 20A DC" },
+      { "id": "POS", "label": "+14.8V (XT60)", "dx": 250, "dy": 46, "side": "right", "volt": "14.8V", "note": "Cực dương tổng vào E-Stop LAY37-02ZS 22mm 2NC (660V 10A)" },
       { "id": "NEG", "label": "GND (-) Pack", "dx": 250, "dy": 94, "side": "right", "volt": "GND", "note": "Cực âm gốc nối trực tiếp Star Ground" }
     ]
   },
@@ -875,7 +875,7 @@ const MODULES = [
     "y": 60,
     "w": 220,
     "h": 110,
-    "note": "Camera chính Eye-to-Hand (MJPG 640x480 @ 30fps, khóa autofocus). Cắm cổng USB 2.0 ĐEN + kẹp 2x hạt Ferrite 5mm (1.23).",
+    "note": "Camera chính Eye-to-Hand (MJPG 640x480 @ 30fps preview & chụp tĩnh 1280x720 AprilTag, khóa autofocus). Cắm cổng USB 2.0 ĐEN + kẹp 2x hạt Ferrite 5mm (1.23).",
     "pins": [
       { "id": "USB", "label": "USB 2.0 (+2x Ferrite)", "dx": 220, "dy": 55, "side": "right", "volt": "USB", "note": "Cắm cổng USB 2.0 (ĐEN) trên RPi 4B, tránh USB 3.0 xanh" }
     ]
@@ -1053,9 +1053,9 @@ const MODULES = [
       { "id": "J3-8", "label": "J3-8 GPIO40 SHLD_STEP", "dx": 330, "dy": 262, "side": "right", "volt": "3.3V STEP", "note": "DRV8825 #1 Khớp Vai STEP" },
       { "id": "J3-9", "label": "J3-9 GPIO39 SHLD_DIR", "dx": 330, "dy": 290, "side": "right", "volt": "3.3V DIR", "note": "DRV8825 #1 Khớp Vai DIR" },
       { "id": "J3-10", "label": "J3-10 GPIO38 ELBW_DIR", "dx": 330, "dy": 318, "side": "right", "volt": "3.3V DIR", "note": "DRV8825 #2 Khớp Khuỷu DIR" },
-      { "id": "J3-11", "label": "J3-11 GPIO37 CẤM PSRAM", "dx": 330, "dy": 346, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — Octal PSRAM 8MB" },
-      { "id": "J3-12", "label": "J3-12 GPIO36 CẤM PSRAM", "dx": 330, "dy": 374, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — Octal PSRAM 8MB" },
-      { "id": "J3-13", "label": "J3-13 GPIO35 CẤM PSRAM", "dx": 330, "dy": 402, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — Octal PSRAM 8MB" },
+      { "id": "J3-11", "label": "J3-11 GPIO37 CẤM PSRAM", "dx": 330, "dy": 346, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — chân PSRAM (giữ tương thích N8R2/N16R8)" },
+      { "id": "J3-12", "label": "J3-12 GPIO36 CẤM PSRAM", "dx": 330, "dy": 374, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — chân PSRAM (giữ tương thích N8R2/N16R8)" },
+      { "id": "J3-13", "label": "J3-13 GPIO35 CẤM PSRAM", "dx": 330, "dy": 402, "side": "right", "volt": "CẤM", "note": "CẤM TUYỆT ĐỐI — chân PSRAM (giữ tương thích N8R2/N16R8)" },
       { "id": "J3-14", "label": "J3-14 GPIO0 BTN_START", "dx": 330, "dy": 430, "side": "right", "volt": "3.3V IN", "note": "LA16-11 Start (NO-GND). Không nhấn giữ khi bật nguồn" },
       { "id": "J3-15", "label": "J3-15 GPIO45 BỎ TRỐNG", "dx": 330, "dy": 458, "side": "right", "volt": "STRAP NC", "note": "TUYỆT ĐỐI BỎ TRỐNG — Strapping VDD_SPI" },
       { "id": "J3-16", "label": "J3-16 GPIO48 STEP_EN", "dx": 330, "dy": 486, "side": "right", "volt": "3.3V EN", "note": "EN chung 3x DRV8825 (cắm thẳng, khởi tạo đầu setup)" },
@@ -1298,7 +1298,7 @@ const MODULES = [
 /*__WIRES_START__*/
 const WIRES = [
   // ===== LAYER 1: POWER & STAR GROUND =====
-  { "id": "w_bat_pos", "layer": "power", "colorType": "v14", "from": "bat_4s:POS", "to": "estop:IN", "via": [], "voltage": "14.8V", "name": "+14.8V Pin 4S -> E-Stop", "note": "Dây nguồn chính qua XT60E-F vào tiếp điểm thường đóng E-Stop 20A DC." },
+  { "id": "w_bat_pos", "layer": "power", "colorType": "v14", "from": "bat_4s:POS", "to": "estop:IN", "via": [], "voltage": "14.8V", "name": "+14.8V Pin 4S -> E-Stop", "note": "Dây nguồn chính qua XT60E-F vào tiếp điểm thường đóng E-Stop LAY37-02ZS 22mm 2NC (660V 10A)." },
   { "id": "w_estop_out", "layer": "power", "colorType": "v14", "from": "estop:OUT", "to": "bus_14v:IN", "via": [], "voltage": "14.8V", "name": "E-Stop -> Thanh cái +14.8V", "note": "Cắt cứng dây Dương tổng trước mọi nhánh tải." },
   { "id": "w_14v_cap", "layer": "power", "colorType": "v14", "from": "bus_14v:CAP_POS", "to": "slot_cap_14v:POS", "via": [], "voltage": "14.8V", "name": "Thanh cái 14.8V -> Cụm Tụ 2200uF + TVS", "note": "Chừa cầu đấu gắn 2x 2200uF 35V Low-ESR + TVS 1.5KE22CA + 1kR 2W. CHỈ test E-Stop rơi tay sau khi gắn cụm này!" },
   { "id": "w_14v_xl", "layer": "power", "colorType": "v14", "from": "bus_14v:OUT_XL", "to": "xl4016:IN_P", "via": [[220,326],[170,326],[170,432]], "voltage": "14.8V", "name": "+14.8V -> Buck XL4016E1 (Nhánh 2)", "note": "Nguồn đầu vào cho mạch hạ áp 6.00V Servo." },
@@ -1331,6 +1331,7 @@ const WIRES = [
   // STAR GROUND WIRES
   { "id": "w_gnd_bat", "layer": "power", "colorType": "gnd", "from": "bat_4s:NEG", "to": "star_gnd:BAT", "via": [[320,154],[320,210],[22,210],[22,970]], "voltage": "GND", "name": "Pin 4S (-) -> Star GND", "note": "Mass gốc 0V từ cực âm pack pin 4S." },
   { "id": "w_gnd_xl", "layer": "power", "colorType": "gnd", "from": "xl4016:IN_N", "to": "star_gnd:XL", "via": [[32,546],[32,1000]], "voltage": "GND", "name": "XL4016E1 GND -> Star GND", "note": "Mass Buck 6.00V quy về Star GND." },
+  { "id": "w_gnd_bus6", "layer": "power", "colorType": "gnd", "from": "bus_6v:GND", "to": "star_gnd:XL", "via": [[312,546],[312,1000]], "voltage": "GND", "name": "Thanh cái 6.00V GND -> Star GND", "note": "Mass thanh cái 6.00V quy về Star GND." },
   { "id": "w_gnd_wh", "layer": "power", "colorType": "gnd", "from": "wh468:IN_N", "to": "star_gnd:WH", "via": [[38,721],[38,1030]], "voltage": "GND", "name": "WH-468 GND -> Star GND", "note": "Mass ổn áp 5.00V quy về Star GND." },
   { "id": "w_gnd_cap14", "layer": "power", "colorType": "gnd", "from": "slot_cap_14v:NEG", "to": "star_gnd:CAP14", "via": [[590,373],[590,918],[190,918]], "voltage": "GND", "name": "Cụm Tụ 2200uF + TVS -> Star GND", "note": "Mass hấp thụ xung back-EMF về Star GND." },
   { "id": "w_gnd_rpi", "layer": "power", "colorType": "gnd", "from": "rpi4:USBC_GND", "to": "star_gnd:RPI", "via": [[1295,478],[672,478],[672,960]], "voltage": "GND", "name": "RPi 4B USB-C GND -> Star GND", "note": "Mass nguồn USB-C về Star GND." },
@@ -1620,7 +1621,7 @@ function drawModuleArtwork(m, g) {
       ["GPIO3,15,16,20,21", "#cbd5e1", 400],
       ["CẤM TUYỆT ĐỐI:", "#f87171", 700],
       ["GPIO35 / 36 / 37", "#fca5a5", 700],
-      ["(Octal PSRAM)", "#fca5a5", 400],
+      ["(PSRAM Reserved)", "#fca5a5", 400],
       ["----------------", "#475569", 400],
       ["BỎ TRỐNG (NC):", "#fde047", 700],
       ["GPIO43 / 44 (UART0)", "#cbd5e1", 400],

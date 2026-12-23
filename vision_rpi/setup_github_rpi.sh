@@ -123,7 +123,7 @@ if [[ -d "${TARGET_DIR}/.git" ]]; then
   fi
   if [[ "${FULL_CLONE}" == "false" ]]; then
     git -C "${TARGET_DIR}" sparse-checkout init --cone || true
-    git -C "${TARGET_DIR}" sparse-checkout set vision_rpi docs/uart_protocol.md .vscode || true
+    git -C "${TARGET_DIR}" sparse-checkout set vision_rpi docs .vscode || true
   fi
   git -C "${TARGET_DIR}" fetch --prune origin "${BRANCH}"
   git -C "${TARGET_DIR}" checkout -B "${BRANCH}" "origin/${BRANCH}"
@@ -145,7 +145,7 @@ else
       mkdir -p "${TARGET_DIR}/.git/info"
       cat > "${TARGET_DIR}/.git/info/sparse-checkout" <<'EOF'
 /vision_rpi/
-/docs/uart_protocol.md
+/docs/
 /.vscode/
 EOF
     fi
@@ -157,7 +157,7 @@ EOF
     if [[ "${FULL_CLONE}" == "false" ]]; then
       git clone --filter=blob:none --no-checkout --branch "${BRANCH}" "${REPO_URL}" "${TARGET_DIR}"
       git -C "${TARGET_DIR}" sparse-checkout init --cone
-      git -C "${TARGET_DIR}" sparse-checkout set vision_rpi docs/uart_protocol.md .vscode
+      git -C "${TARGET_DIR}" sparse-checkout set vision_rpi docs .vscode
       git -C "${TARGET_DIR}" checkout "${BRANCH}"
     else
       git clone --branch "${BRANCH}" "${REPO_URL}" "${TARGET_DIR}"
@@ -177,5 +177,5 @@ echo "BUOC TIEP THEO:"
 echo "  1) Cap nhat systemd service & quyen sudoers restart service:"
 echo "     sudo bash ${TARGET_DIR}/vision_rpi/setup_rpi.sh"
 echo "  2) Tu lan sau, cap nhat code bang 1 trong 2 cach:"
-echo "     - Bam nut 'Dong bo GitHub' tai http://thha.local:5000/ (khi STANDBY)"
+echo "     - Bam nut 'Dong bo GitHub' tai http://rpi-harvester.local:5000/ (khi STANDBY)"
 echo "     - Hoac chay: bash ${TARGET_DIR}/vision_rpi/sync_github.sh"

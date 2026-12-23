@@ -175,7 +175,13 @@ def _acquire_frames(args: argparse.Namespace) -> list[np.ndarray]:
             raise FileNotFoundError(f"Không thể đọc ảnh: {args.image}")
         return [img]
 
-    src = int(args.source) if str(args.source).isdigit() else args.source
+    raw_src = str(args.source).strip()
+    src = int(raw_src) if raw_src.isdigit() else raw_src
+    try:
+        from camera_stream import resolve_usb_camera_source
+        src = resolve_usb_camera_source(src)
+    except Exception:
+        pass
     cap = open_camera(source=src, width=args.width, height=args.height)
     try:
         num = getattr(args, "still_frames", 1)
@@ -417,7 +423,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     def _add_input_args(p: argparse.ArgumentParser) -> None:
         p.add_argument("--image", type=Path, default=None, help="Ảnh đầu vào (bỏ qua camera)")
-        p.add_argument("--source", default="0", help="Camera index (0) hoặc /dev/video0")
+        p.add_argument("--source", default="auto", help="auto | camera index (0) | /dev/videoX")
         p.add_argument("--width", type=int, default=STILL_RESOLUTION[0], help="Chiều rộng chụp tĩnh")
         p.add_argument("--height", type=int, default=STILL_RESOLUTION[1], help="Chiều cao chụp tĩnh")
         p.add_argument("--rotation", default=CAM_PORTRAIT_ROTATION, choices=VALID_ROTATIONS, help="Xoay Portrait")

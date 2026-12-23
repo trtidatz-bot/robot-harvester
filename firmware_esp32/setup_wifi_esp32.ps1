@@ -150,8 +150,9 @@ upload_flags =
 $IniFlagsBlock
 "@
 
-Set-Content -Path $SecretsPath -Value $SecretsContent -Encoding UTF8
-Set-Content -Path $LocalIniPath -Value $LocalIniContent -Encoding UTF8
+$Utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText($SecretsPath, $SecretsContent, $Utf8NoBom)
+[System.IO.File]::WriteAllText($LocalIniPath, $LocalIniContent, $Utf8NoBom)
 
 Write-Host ""
 Write-Host "[XONG] Da tao thanh cong:" -ForegroundColor Green

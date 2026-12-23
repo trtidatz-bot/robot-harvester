@@ -19,9 +19,9 @@ Tài liệu chuẩn hóa quy ước hệ trục Eye-to-Hand, thông số AprilTa
   - `+X_robot`: Hướng sang phải xe (phía cây thông).
   - `+Y_robot`: Hướng về phía trước xe (chiều chạy thuận kim đồng hồ).
   - `+Z_robot`: Hướng thẳng đứng lên trên.
-- **Vị trí gắn cố định theo CAD v2 (`cad/scripts/inv_build_assembly_v2.py`):**
+- **Vị trí gắn cố định theo CAD v2 (`cad/scripts/inv_build_assembly_v2.py` — *sẽ đồng bộ lại sau đợt thu nhỏ `merging.iam`*):**
   - Camera `Logitech C930e/C930c`: `(-115.0, +155.0, 620.0)` mm, lắp xoay dọc Portrait 90° ngược chiều kim đồng hồ (`CAD_V2_PORTRAIT_ROTATION = "90_ccw"`). Khi test camera đặt ngang trên bàn, giữ `CAM_PORTRAIT_ROTATION = "none"`; khi lắp lên robot đúng CAD v2, đặt `CAM_PORTRAIT_ROTATION = "90_ccw"`.
-  - Gốc khớp vai cánh tay `EEZYbotARM MK2 v2`: `(0.0, +125.0, 675.0)` mm (`L1 = 310 mm`, `L2 = 345 mm`, `L_grip = 105 mm`, `R_w_max = 609.15 mm`).
+  - Gốc khớp vai cánh tay `EEZYbotARM MK2 v2`: `(0.0, +125.0, 675.0)` mm (`L1 = 310 mm`, `L2 = 345 mm`, `L_grip = 105 mm`, `R_w_max = 609.15 mm`). *(Trên Base 2 tầng `merging.iam` hiện hành `Z_deck ≈ 209 mm` và đang có lịch thu nhỏ thêm; sau khi hoàn tất thu nhỏ CAD mới chốt lại tọa độ `Z`.)*
 - **Ma trận xoay danh định Camera OpenCV → Robot Base (khi ảnh đã dựng đứng):**
   - `+X_cv` (phải ảnh) $\rightarrow$ `-Y_robot`
   - `+Y_cv` (xuống ảnh) $\rightarrow$ `-Z_robot`
@@ -49,9 +49,9 @@ Tài liệu chuẩn hóa quy ước hệ trục Eye-to-Hand, thông số AprilTa
   - Với mỗi mã **AprilTag** phát hiện trên Camera 1: vẽ khung viền + trục 3D trên mã; **dòng 1 ngay dưới cạnh dưới mã** hiển thị `ID:<id> XYZ(<x>,<y>,<z>)mm` (tọa độ 3D trong hệ gốc khớp vai Arm Base); **dòng 2 ngay dưới dòng tọa độ** hiển thị góc 3 khớp `B:<base> S:<sh> E:<el> deg` (hoặc `Joint: OUT OF RANGE` nếu ngoài tầm với).
   - Bỏ hoàn toàn các dòng text FPS, `QUALITY: ... (Sharp:... Luma:...) | Targets:...`, `(none) | Tags:... | Fruits:...` và dòng chân ảnh `ROBOT HARVESTER | READ-ONLY MONITOR` trên frame video; toàn bộ telemetry chi tiết (bao gồm FPS) vẫn giữ đầy đủ qua `/api/status`, `/api/targets`, `/api/qr` và các badge Web Dashboard.
 - **Giám sát qua Wi-Fi & Cảnh báo sức khỏe 2 Camera qua UART1:**
-  - Dashboard `http://thha.local:5000/` luôn mở kể cả khi thi đấu (tự khóa lệnh điều khiển `HTTP 403` ngay khi `match_active == 1`), hiển thị song song 2 khung live stream, FPS, tag, QR, mô hình 3D IMU và các thẻ trạng thái hệ thống.
+  - Dashboard `http://rpi-harvester.local:5000/` luôn mở kể cả khi thi đấu (tự khóa lệnh điều khiển `HTTP 403` ngay khi `match_active == 1`), hiển thị song song 2 khung live stream, FPS, tag, QR, mô hình 3D IMU và các thẻ trạng thái hệ thống.
   - Theo tiêu chí ổn định (`INIT / OK / UNSTABLE / FAIL`), khi một hoặc cả 2 camera không kết nối được hoặc mất khung hình liên tiếp (`>= 10` frame), hệ thống không sập mà tự thử mở lại mỗi `3.0s` và gửi gói `0x11 MSG_VISION_HEALTH` (`1 Hz` + gửi ngay khi đổi trạng thái, xem [uart_protocol.md](uart_protocol.md)) sang `ESP32-S3` cũng như hiển thị cảnh báo trực tiếp trên Dashboard.
-- **Endpoint debug & telemetry:** `GET /api/status` (trạng thái hợp nhất 2 camera + UART ESP32 + chất lượng ảnh), `GET /api/targets` (danh sách `HarvestTarget` đã xếp hạng + `frame_quality`), `GET /api/apriltags`, `GET /api/qr`, `GET /snapshot_apriltag` (chụp tĩnh `1280×720` đa khung hình trả JSON hoặc `?format=jpg`), `GET /snapshot_targets` (chụp tĩnh `1280×720` hợp nhất AprilTag + CIE Lab).
+- **Endpoint debug, telemetry & điều khiển `STANDBY`:** `GET /api/status` (trạng thái hợp nhất 2 camera + UART ESP32 + chất lượng ảnh), `GET /api/sensors` (IMU/Odom 3D & telemetry), `GET /api/system/network` (IP/RSSI/`ArduinoOTA` ESP32-S3), `GET /api/targets` (danh sách `HarvestTarget` đã xếp hạng + `frame_quality`), `GET /api/apriltags`, `GET /api/qr`, `GET /snapshot_apriltag` (chụp tĩnh `1280×720` đa khung hình trả JSON hoặc `?format=jpg`), `GET /snapshot_targets` (chụp tĩnh `1280×720` hợp nhất AprilTag + CIE Lab). Các endpoint `POST` (`POST /api/drive/config`, `POST /api/drive/command`, `POST /api/system/git-sync`) **chỉ hoạt động khi `STANDBY` và tự khóa cứng `HTTP 403` khi `match_active == 1`**.
 - **Hiệu chuẩn nội tham số `(K, dist)`:** Chạy `vision_rpi/calibrate_camera.py` (hỗ trợ `--interactive`, tự lọc outlier reprojection, lưu kèm `portrait_rotation` & `rms_px` vào `vision_rpi/calib_c930e.json`; file này nằm trong `.gitignore` nên được giữ nguyên khi đồng bộ GitHub).
 - **CLI thực địa (`vision_rpi/apriltag_cli.py`):** Hỗ trợ 6 lệnh con `scan`, `fuse-scan`, `tune-lab`, `probe-dict`, `verify-hand-eye` và `generate-sheet` (xuất tờ AprilTag `35×35 mm` & bàn cờ `9×6` ô `25 mm` chuẩn 300 DPI).
 

@@ -29,10 +29,9 @@ constexpr uint32_t SERVO_PERIOD_US     = 20000UL;
 constexpr uint8_t  GRIP_DEFAULT_OPEN_DEG  = 25U;
 constexpr uint8_t  GRIP_DEFAULT_CLOSE_DEG = 105U;
 
-// Z +25 mm unhook lift deltas (upward shoulder lift + compensating elbow)
+// Z +25 mm vertical unhook lift (FK -> z + dz -> 2-branch IK)
 constexpr uint32_t GRIP_CLOSE_SETTLE_MS   = 350UL;
-constexpr float    LIFT_25MM_SH_DELTA_DEG = 10.0f;
-constexpr float    LIFT_25MM_EL_DELTA_DEG = -6.0f;
+constexpr float    LIFT_Z_CANDIDATES_MM[] = { ARM_LIFT_Z_MM, 20.0f, 15.0f };
 
 // KW12-3 2-stage homing constants (Elbow -1 -> Shoulder +1 -> Base -1)
 constexpr int8_t   HOME_DIR[ARM_JOINT_COUNT]        = { -1, +1, -1 };
@@ -81,7 +80,8 @@ enum class HomingStage : uint8_t {
   IDLE = 0,
   SEEK_FAST,
   BACKOFF,
-  SEEK_SLOW
+  SEEK_SLOW,
+  CLEARANCE
 };
 
 HomingStage s_homingStage        = HomingStage::IDLE;
@@ -148,14 +148,68 @@ void stopAxisImmediate(uint8_t idx) {
 void triggerLift25Mm() {
   const float curShDeg = static_cast<float>(s_axes[1].currentSteps) / s_axes[1].stepsPerDeg;
   const float curElDeg = static_cast<float>(s_axes[2].currentSteps) / s_axes[2].stepsPerDeg;
-  const float dstShDeg = clampFloat(curShDeg + LIFT_25MM_SH_DELTA_DEG, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG);
-  const float dstElDeg = clampFloat(curElDeg + LIFT_25MM_EL_DELTA_DEG, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG);
+  const float radSh = curShDeg * (static_cast<float>(M_PI) / 180.0f);
+  const float radEl = curElDeg * (static_cast<float>(M_PI) / 180.0f);
 
-  setStepperEnabled(true);
+  const float curRw = ARM_L1_MM * cosf(radSh) + ARM_L2_MM * cosf(radEl);
+  const float curZw = ARM_L1_MM * sinf(radSh) + ARM_L2_MM * sinf(radEl);
+  const float dMin  = fabsf(ARM_L1_MM - ARM_L2_MM);
+
+  bool  found  = false;
+  float bestSh = curShDeg;
+  float bestEl = curElDeg;
+  const float curBaseDeg = static_cast<float>(s_axes[0].currentSteps) / s_axes[0].stepsPerDeg;
+
+  for (size_t k = 0; k < sizeof(LIFT_Z_CANDIDATES_MM) / sizeof(LIFT_Z_CANDIDATES_MM[0]); ++k) {
+    const float zw = curZw + LIFT_Z_CANDIDATES_MM[k];
+    const float dw = hypotf(curRw, zw);
+    if (curRw <= 0.0f || dw > ARM_RW_MAX_MM || dw < dMin + 1.0e-3f) {
+      continue;
+    }
+
+    const float phi = atan2f(zw, curRw);
+    const float cosPsi = clampFloat(
+        (ARM_L1_MM * ARM_L1_MM + dw * dw - ARM_L2_MM * ARM_L2_MM) / (2.0f * ARM_L1_MM * dw),
+        -1.0f,
+        1.0f);
+    const float psi = acosf(cosPsi);
+
+    float bestCost = 1.0e9f;
+    for (int branch = 0; branch < 2; ++branch) {
+      const float sign = (branch == 0) ? 1.0f : -1.0f;
+      const float tsRad = phi + sign * psi;
+      const float tsDeg = tsRad * (180.0f / static_cast<float>(M_PI));
+      const float re = ARM_L1_MM * cosf(tsRad);
+      const float ze = ARM_L1_MM * sinf(tsRad);
+      const float tfDeg = atan2f(zw - ze, curRw - re) * (180.0f / static_cast<float>(M_PI));
+      if (!armCheckSoftLimits(curBaseDeg, tsDeg, tfDeg)) {
+        continue;
+      }
+      const float cost = fabsf(tsDeg - curShDeg) + fabsf(tfDeg - curElDeg);
+      if (cost < bestCost) {
+        bestCost = cost;
+        bestSh   = tsDeg;
+        bestEl   = tfDeg;
+        found    = true;
+      }
+    }
+    if (found) {
+      break;
+    }
+  }
+
   // Hold base steady during vertical unhook lift
   s_axes[0].targetSteps = s_axes[0].currentSteps;
-  setAxisTargetDeg(1, dstShDeg, 60U);
-  setAxisTargetDeg(2, dstElDeg, 60U);
+  if (!found) {
+    // Stay safe in place rather than pulling horizontally or moving downward
+    stopAxisImmediate(1);
+    stopAxisImmediate(2);
+    return;
+  }
+
+  setStepperEnabled(true);
+  setAxisTargetDeg(1, bestSh, 60U);
+  setAxisTargetDeg(2, bestEl, 60U);
 }
 
 void startCurrentHomingAxis(uint32_t nowMs) {
@@ -192,6 +246,14 @@ void finishAxisHomedAndAdvance(uint8_t axIdx, uint32_t nowMs) {
   ++s_homeQueueIdx;
 
   if (s_homeQueueIdx < s_homeQueueLen) {
+    // After homing Elbow (-110 deg), move it to clearance (0 deg) before seeking Shoulder (+135 deg)
+    // to avoid sweeping through tf - ts = -180 deg (Link1-Link2 self-collision).
+    if (axIdx == ARM_JOINT_ELBW && s_homeQueue[s_homeQueueIdx] == ARM_JOINT_SHLD) {
+      s_homingStage      = HomingStage::CLEARANCE;
+      s_homeStageStartMs = nowMs;
+      setAxisTargetDeg(ARM_JOINT_ELBW, HOME_ELBW_CLEARANCE_DEG, 40U);
+      return;
+    }
     startCurrentHomingAxis(nowMs);
     return;
   }
@@ -236,10 +298,21 @@ void armActuatorsInit() {
   s_homeTimeoutErr = false;
 }
 
+float armComputeElbowInteriorDeg(float shDeg, float elDeg) {
+  float diff = fmodf(elDeg - shDeg + 180.0f, 360.0f);
+  if (diff < 0.0f) {
+    diff += 360.0f;
+  }
+  diff = fabsf(diff - 180.0f);
+  return 180.0f - diff;
+}
+
 bool armCheckSoftLimits(float baseDeg, float shDeg, float elDeg) {
   if (baseDeg < BASE_SOFT_MIN_DEG || baseDeg > BASE_SOFT_MAX_DEG) return false;
   if (shDeg < SHLD_SOFT_MIN_DEG || shDeg > SHLD_SOFT_MAX_DEG) return false;
   if (elDeg < ELBW_SOFT_MIN_DEG || elDeg > ELBW_SOFT_MAX_DEG) return false;
+  const float elInter = armComputeElbowInteriorDeg(shDeg, elDeg);
+  if (elInter < ELBW_INTERIOR_MIN_DEG || elInter > ELBW_INTERIOR_MAX_DEG) return false;
   return true;
 }
 
@@ -315,7 +388,7 @@ bool armStartHoming(uint8_t action, bool estopLatched) {
 }
 
 bool armCommandGripper(uint8_t action, uint8_t angleDeg, bool estopLatched) {
-  if (estopLatched) {
+  if (estopLatched || armIsHoming()) {
     return false;
   }
 
@@ -490,6 +563,10 @@ void armActuatorsUpdate(uint32_t nowMs, const ArmSensorState& sensors, bool esto
       } else if (s_axes[axIdx].currentSteps == s_axes[axIdx].targetSteps) {
         armEmergencyStop();
         s_homeTimeoutErr = true;
+      }
+    } else if (s_homingStage == HomingStage::CLEARANCE) {
+      if (s_axes[ARM_JOINT_ELBW].currentSteps == s_axes[ARM_JOINT_ELBW].targetSteps) {
+        startCurrentHomingAxis(nowMs);
       }
     }
     return;

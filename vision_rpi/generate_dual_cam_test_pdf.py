@@ -341,7 +341,7 @@ def build_page_1_overview(doc: pymupdf.Document, dict_name: str, tag_size_mm: fl
         page,
         font_reg,
         font_bold,
-        "Dashboard: http://thha.local:5000/",
+        "Dashboard: http://rpi-harvester.local:5000/",
     )
 
 
