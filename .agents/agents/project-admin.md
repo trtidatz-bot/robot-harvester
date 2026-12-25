@@ -29,7 +29,7 @@ Khi phân công hoặc rà soát công việc, tuân thủ đúng phạm vi chuy
 |---|---|---|---|
 | **`robotics-architect`** | `docs/`, `PROJECT_CONTEXT.md` | Sa bàn, thể lệ, BOM, Pinout, sơ đồ nối dây, bài toán FK/IK, tầm với & cơ khí in 3D PETG | Khi chốt thông số sa bàn mới, đổi linh kiện BOM hoặc thay đổi hình học tay MK2 / máng xả |
 | **`esp32-firmware`** | `firmware_esp32/` | Firmware `ESP32-S3 N8R2`: PID 2 bánh sau (PCNT + MPU6050), `3× DRV8825` S-curve, `3× KW12-3` Homing (`NC -> GND`), `1× MG996R` (kẹp), `UART1` telemetry (`10B`) & `OTA` | Khi đổi chân GPIO, thay đổi khung gói tin UART, hoặc cập nhật hằng số `L_STRAIGHT`, tỷ số vi sai `1,520`, Soft Limit |
-| **`rpi-vision-fsm`** | `vision_rpi/` | Hạ tầng RPi 4B (`Trixie`), `Logitech C930e/c` (`AprilTag 35×35 mm` + `solvePnP`), `OV5647` CSI (đọc QR khe `200 mm`), Eye-to-Hand, FSM *Look-then-Move* & Cutoff `230s` | Khi đổi giao thức UART, thay đổi cấu hình camera/độ phân giải, hoặc đồng bộ `TAG_TO_FRUIT_OFFSET` và trạng thái FSM |
+| **`rpi-vision-fsm`** | `vision_rpi/` | Hạ tầng RPi 4B (`Trixie`), `Logitech C930e/c` (`aruco_detector.py`, `ArUco 15×15 mm DICT_4X4_100 ID 10–99` chụp tĩnh `1920×1080` + `solvePnP`), `OV5647` CSI (`tree_aruco_camera.py`, thuần `cv2.aruco` `75×75 mm ID 1–6` khe `200 mm`), Dashboard cấu hình động `aruco_config.json`, Eye-to-Hand, FSM *Look-then-Move* & Cutoff `230s` | Khi đổi giao thức UART, thay đổi cấu hình camera/độ phân giải, hoặc đồng bộ `ARUCO_TO_FRUIT_OFFSET` và trạng thái FSM |
 | **`cad-inventor`** | `cad/` (script & bản nháp), `Inventor/` (bản chính cuối `.ipt`/`.iam`) | Tự động vẽ trực tiếp trên **Autodesk Inventor 2027** qua COM API thuần `mm` (`cad/scripts/inventor_bridge.py`), Python `CadQuery`, DFM in 3D PETG, lắp ghép Assembly `.iam` & kiểm tra va chạm trên `Sa_Ban_Sample.ipt`, xuất `.stl` gửi `3Dmeo.vn` | Khi phát hiện xung đột không gian/tầm với cần sửa `docs/arena_specs.md`/`docs/bom.md`, hoặc cần chốt bản chính vào `Inventor/` |
 
 ---
@@ -53,7 +53,7 @@ Admin có trách nhiệm bảo vệ tuyệt đối các nguyên tắc sống cò
 ### 4.1. Luật thi & Chiến thuật
 - **Sân nhà 3 cây / 15 trái:** Tập trung 100% sân nhà (`3980 × 1580 mm`, đoạn thẳng `2400 mm`, ray `60×60`, khe `200 mm`), chạy 1 chiều cùng chiều kim đồng hồ; giữ tham số cấu hình linh hoạt (`NUM_TREES = 3`, `L_STRAIGHT_MM = 2400`).
 - **Mốc thời gian:** Khởi động sẵn sàng `< 30 giây` (không mở laptop trong 3 phút chuẩn bị); kích hoạt **`MATCH_TIMER_CUTOFF` tại `230s` (3 phút 50 giây)** để thu tay, về đích và dùng tay gắp từng trái từ thùng `Storage_Bin_3Lane` thả vào ống trụ `Ø250 mm` (cách mép ngoài ray `300 mm`).
-- **Điều cấm tuyệt đối:** CẤM lưỡi cắt sắc, CẤM cơ cấu phóng trái, CẤM chạm tay khi thi, CẤM làm xê dịch cây/QR/sa bàn, CẤM phát sóng gây nhiễu hoặc điều khiển thủ công từ xa khi thi đấu (Wi-Fi chỉ bật ở chế độ **giám sát thụ động Read-Only** 2 camera; đã bỏ công tắc `MTS-102`).
+- **Điều cấm tuyệt đối:** CẤM lưỡi cắt sắc, CẤM cơ cấu phóng trái, CẤM chạm tay khi thi, CẤM làm xê dịch cây/mã ArUco/sa bàn, CẤM phát sóng gây nhiễu hoặc điều khiển thủ công từ xa khi thi đấu (Wi-Fi chỉ bật ở chế độ **giám sát thụ động Read-Only** 2 camera; đã bỏ công tắc `MTS-102`).
 
 ### 4.2. An toàn Điện & Phần cứng (`ESP32-S3` + `RPi 4B`)
 - **Phân nhánh nguồn 4S (`14.8V`):**
@@ -78,7 +78,7 @@ Admin có trách nhiệm bảo vệ tuyệt đối các nguyên tắc sống cò
 Khi người dùng yêu cầu kiểm tra tổng thể ("rà soát dự án", "đồng bộ tài liệu", "chuẩn bị chốt giai đoạn"), Admin tự động kiểm tra 4 điểm:
 1. **Tính nhất quán tài liệu:** Đối chiếu chéo `PROJECT_CONTEXT.md`, `AGENTS.md`, `docs/contest_rules.md`, `docs/arena_specs.md`, `docs/bom.md` và `docs/wiring_*` để loại bỏ thông số cũ còn sót lại.
 2. **Mốc tiến độ:** Theo dõi sát hạn đăng ký kích thước phủ bì (**trước `10/12`**) và mốc thi đấu (**`24/12`**).
-3. **Thông số sa bàn còn mở:** Theo dõi chốt các mục còn lại trước khi xuất STL cuối `2.05`: họ mã `AprilTag` + `TAG_TO_FRUIT_OFFSET`, định dạng chuỗi `QR` (khả năng cao ở giữa khe `200 mm`) và khối lượng trái mẫu `Ø80` *(đã chốt: không có chân nâng ray `Z_rail_top = 60 mm`, miệng ống `Ø250` tạm lấy `Z = 400 mm` theo `Sa_Ban_Sample.ipt`, trái treo ngẫu nhiên trên cây `900/1200 mm`, và cố định trục bánh trước `Ø8×345 mm` bằng `4× long đền nhỏ M8` + `2× vòng khóa trục 8mm IC37256`)*.
+3. **Thông số sa bàn còn mở:** Theo dõi chốt các mục còn lại trước khi xuất STL cuối `2.05`: `ARUCO_TO_FRUIT_OFFSET`, kiểm chứng viền trắng (*quiet zone*) mã ArUco cắt dán theo PDF và khối lượng trái mẫu `Ø80` *(đã chốt: chuẩn mã `ArUco DICT_4X4_100` cây `75×75 mm ID 1–6` & trái `15×15 mm ID 10–99`, không có chân nâng ray `Z_rail_top = 60 mm`, miệng ống `Ø250` tạm lấy `Z = 400 mm` theo `Sa_Ban_Sample.ipt`, trái treo ngẫu nhiên trên cây `900/1200 mm`, và cố định trục bánh trước `Ø8×345 mm` bằng `4× long đền nhỏ M8` + `2× vòng khóa trục 8mm IC37256`)*.
 4. **Sẵn sàng tích hợp, Base 2 tầng (`merging.iam`) & CAD v2:** Đảm bảo đặc tả UART, khung firmware `firmware_esp32/`, luồng `vision_rpi/` khớp nhau ở mọi trạng thái FSM; giữ nguyên các file CAD Inventor trong lúc **`merging.iam` đang có lịch trình thu nhỏ thêm (chưa chỉnh sửa)**, chỉ đồng bộ `Z_shoulder`/`Z_deck`/`KW12_*_Bracket.ipt` và cân lại STL `2.05` sau khi hoàn tất đợt thu nhỏ. Giữ tham chiếu `Inventor/Robot_Harvester_Base_Arm.iam` (phủ bì khung+bánh `500 × 320 mm`, vươn tay `+X` `827,5 × 500,0 × 1077,3 mm`).
 
 ---

@@ -77,7 +77,7 @@ cat >> "${CONFIG_FILE}" <<'EOF'
 [all]
 enable_uart=1
 dtoverlay=disable-bt
-# Ghi chu: camera_auto_detect=1 mac dinh ho tro OV5647 (Camera RPi V1.3 OV5647 5MP - doc QR khe ray 200mm).
+# Ghi chu: camera_auto_detect=1 mac dinh ho tro OV5647 (Camera RPi V1.3 OV5647 5MP - doc ArUco cay khe ray 200mm).
 # Neu cam CSI khong tu nhan, doi camera_auto_detect=0 va bo comment dong duoi:
 # dtoverlay=ov5647
 # END ROBOT_HARVESTER
@@ -107,18 +107,12 @@ done
 usermod -aG dialout,video,gpio "${TARGET_USER}" || true
 
 # ------------------------------------------------------------------------------
-# 2. Cai dat thu vien Vision, QR, Camera & UART (tuong thich Debian 13 Trixie)
+# 2. Cai dat thu vien Vision (ArUco OpenCV), Camera & UART (Debian 13 Trixie)
 # ------------------------------------------------------------------------------
 echo "[2/5] Cap nhat APT & cai dat thu vien he thong..."
 
 export DEBIAN_FRONTEND=noninteractive
 apt-get update
-
-if apt-cache show libzbar0t64 >/dev/null 2>&1; then
-  ZBAR_PKG="libzbar0t64"
-else
-  ZBAR_PKG="libzbar0"
-fi
 
 apt-get install -y \
   python3 \
@@ -129,8 +123,6 @@ apt-get install -y \
   python3-serial \
   python3-pil \
   v4l-utils \
-  "${ZBAR_PKG}" \
-  zbar-tools \
   git \
   usbutils \
   htop
@@ -144,15 +136,13 @@ elif apt-cache show libcamera-apps-lite >/dev/null 2>&1; then
   apt-get install -y --no-install-recommends libcamera-apps-lite
 fi
 
-# Tao Python venv ke thua goi APT (cv2, picamera2, numpy, serial) de cai pyzbar chuan PEP 668
+# Tao Python venv ke thua goi APT (cv2, picamera2, numpy, serial) chuan PEP 668
 VENV_DIR="${TARGET_HOME}/robot_venv"
-echo "[3/5] Tao Python venv (${VENV_DIR}) & cai dat pyzbar..."
+echo "[3/5] Tao Python venv (${VENV_DIR})..."
 
 if [[ ! -d "${VENV_DIR}" ]]; then
   sudo -u "${TARGET_USER}" python3 -m venv --system-site-packages "${VENV_DIR}"
 fi
-sudo -u "${TARGET_USER}" "${VENV_DIR}/bin/pip" install --no-cache-dir --upgrade pip
-sudo -u "${TARGET_USER}" "${VENV_DIR}/bin/pip" install --no-cache-dir pyzbar
 
 # ------------------------------------------------------------------------------
 # 4. Toi uu bo nho (4GB RAM + Debian 13 zram) & thoi gian boot (< 30s)
@@ -255,7 +245,7 @@ echo " HOAN TAT CAI DAT ROBOT HARVESTER!"
 echo "============================================================"
 echo "Da thuc hien:"
 echo "  1. Bat UART phan cung (GPIO14/15 -> /dev/ttyAMA0, /dev/serial0) & tat Serial Console."
-echo "  2. Cai OpenCV, numpy, pyserial, v4l-utils, picamera2, rpicam-apps-lite & pyzbar."
+echo "  2. Cai OpenCV (cv2.aruco), numpy, pyserial, v4l-utils, picamera2, rpicam-apps-lite."
 echo "     Python venv tai: ${VENV_DIR}"
 echo "  3. Toi uu RAM 4GB (vm.swappiness=10, giu zram neu co, gioi han journald 32M, tat timer/service thua)."
 if [[ "${SKIP_SERVICE}" == "false" ]]; then
@@ -269,6 +259,6 @@ echo "BUOC TIEP THEO:"
 echo "  1) Khoi dong lai Pi de ap dung UART & quyen nhom:  sudo reboot"
 echo "  2) Sau khi SSH lai, kiem tra he thong:"
 echo "     ls -l /dev/serial0 /dev/ttyAMA0"
-echo "     ~/robot_venv/bin/python -c \"import cv2, pyzbar, picamera2, serial; print('ALL_LIBS_OK')\""
+echo "     ~/robot_venv/bin/python -c \"import cv2, numpy, picamera2, serial; assert hasattr(cv2, 'aruco'); print('ALL_LIBS_OK')\""
 echo "     sudo systemctl status robot-vision.service"
 echo "============================================================"

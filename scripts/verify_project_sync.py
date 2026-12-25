@@ -260,7 +260,13 @@ def check_docs_and_config_parity(root: Path = REPO_ROOT) -> list[str]:
     if vcfg_py.exists():
         py_src = _read_text(vcfg_py)
         for const, expected in (
-            ("QR_CAMERA_FPS", "30"),
+            ("TREE_ARUCO_SIZE_MM", "75.0"),
+            ("FRUIT_ARUCO_SIZE_MM", "15.0"),
+            ("TREE_MARKER_ID_MIN", "1"),
+            ("TREE_MARKER_ID_MAX", "6"),
+            ("FRUIT_MARKER_ID_MIN", "10"),
+            ("FRUIT_MARKER_ID_MAX", "99"),
+            ("TREE_CAMERA_FPS", "30"),
             ("NUM_TREES", "3"),
             ("L_STRAIGHT_MM", "2400.0"),
             ("MATCH_CUTOFF_SEC", "230"),
@@ -272,27 +278,55 @@ def check_docs_and_config_parity(root: Path = REPO_ROOT) -> list[str]:
             elif float(m.group(1)) != float(expected):
                 errors.append(f"[VISION_CFG] {const}={m.group(1)}, kỳ vọng {expected}.")
 
+        m_dict = re.search(r'^ARUCO_DICT_NAME\s*:\s*str\s*=\s*"([^"]+)"', py_src, re.M)
+        if not m_dict or m_dict.group(1) != "DICT_4X4_100":
+            errors.append(
+                f"[VISION_CFG] ARUCO_DICT_NAME={m_dict.group(1) if m_dict else None}, kỳ vọng 'DICT_4X4_100'."
+            )
+
+        m_still = re.search(
+            r"^STILL_RESOLUTION\s*:\s*tuple\[[^\]]+\]\s*=\s*\(\s*(\d+)\s*,\s*(\d+)\s*\)",
+            py_src,
+            re.M,
+        )
+        if not m_still or (int(m_still.group(1)), int(m_still.group(2))) != (1920, 1080):
+            errors.append(
+                f"[VISION_CFG] STILL_RESOLUTION={m_still.groups() if m_still else None}, kỳ vọng (1920, 1080)."
+            )
+
     stale_patterns = [
         (r"I2C0\s+400\s*kHz", "chuỗi cũ 'I2C0 400 kHz' (đã chốt 100 kHz)"),
         (r"Octal\s+PSRAM\s+8MB", "chuỗi cũ 'Octal PSRAM 8MB' (N8R2 dùng 2MB Quad PSRAM)"),
         (r"640[×x]480\s*@\s*60(?:–90|-90)?fps", "chuỗi cũ OV5647 '640×480 @ 60fps' (đã chốt 30fps)"),
         (r"\bthha\.local\b", "tên miền cũ 'thha.local' (đã đổi sang 'rpi-harvester.local')"),
+        (r"35\s*[×x]\s*35\s*mm", "kích thước mã cũ '35×35 mm' (đã chốt ArUco 15×15 mm trái & 75×75 mm cây)"),
     ]
     scan_files = [
         root / "AGENTS.md",
         root / "PROJECT_CONTEXT.md",
+        root / "docs" / "arena_specs.md",
+        root / "docs" / "contest_rules.md",
+        root / "docs" / "vision_aruco_specs.md",
         root / "docs" / "bom.md",
         root / "docs" / "bom.csv",
         root / "docs" / "uart_protocol.md",
         root / "docs" / "wiring_architecture.md",
         root / "docs" / "wiring_tinkercad.html",
         root / "firmware_esp32" / "include" / "pinout.h",
+        root / "firmware_esp32" / "include" / "uart_protocol.h",
         root / "firmware_esp32" / "README.md",
         root / "firmware_esp32" / "upload_ota.ps1",
         root / "vision_rpi" / "README.md",
         root / "vision_rpi" / "push_github.ps1",
         root / "vision_rpi" / "camera_stream.py",
-        root / "vision_rpi" / "qr_camera.py",
+        root / "vision_rpi" / "tree_aruco_camera.py",
+        root / "vision_rpi" / "aruco_detector.py",
+        root / "vision_rpi" / "aruco_cli.py",
+        root / "vision_rpi" / "dashboard.html",
+        root / ".agents" / "agents" / "project-admin.md",
+        root / ".agents" / "agents" / "rpi-vision-fsm.md",
+        root / ".agents" / "agents" / "robotics-architect.md",
+        root / ".agents" / "agents" / "cad-inventor.md",
     ]
     for path in scan_files:
         if not path.exists():
@@ -301,6 +335,29 @@ def check_docs_and_config_parity(root: Path = REPO_ROOT) -> list[str]:
         for pat, desc in stale_patterns:
             if re.search(pat, text, re.I):
                 errors.append(f"[STALE] {path.relative_to(root)} chứa {desc}.")
+
+    # Kiểm tra chống lọt QR / AprilTag / pyzbar trong mã nguồn vận hành
+    legacy_vision_re = re.compile(
+        r"apriltag|dict_apriltag|pyzbar|zbar|video_feed_qr|/api/qr|/api/apriltags|qr_camera|qr_test_tool|parse_qr_tree_id|decode_qr_codes|drive_slow_qr|vf_cam_qr|cam_qr_",
+        re.I,
+    )
+    for rel_dir in ("vision_rpi", "firmware_esp32/include", "firmware_esp32/src"):
+        target = root / rel_dir
+        if not target.exists():
+            continue
+        for fpath in target.rglob("*"):
+            if not fpath.is_file():
+                continue
+            if "__pycache__" in fpath.parts or ".pio" in fpath.parts:
+                continue
+            if fpath.suffix.lower() not in {".py", ".html", ".sh", ".h", ".cpp", ".md"}:
+                continue
+            if fpath.name == "README.md":
+                continue
+            txt = _read_text(fpath)
+            m_leg = legacy_vision_re.search(txt)
+            if m_leg:
+                errors.append(f"[LEGACY_VISION] {fpath.relative_to(root)} vẫn chứa '{m_leg.group(0)}'.")
     return errors
 
 

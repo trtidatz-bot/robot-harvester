@@ -33,8 +33,8 @@ from vision_config import (
     GLARE_MAX_RATIO,
     LUMA_MAX_MEAN,
     LUMA_MIN_MEAN,
-    MAX_TAG_Z_MM,
-    MIN_TAG_Z_MM,
+    MAX_MARKER_Z_MM,
+    MIN_MARKER_Z_MM,
     SHARPNESS_MIN_VAR,
     CameraCalibration,
     build_cam_to_robot_matrix,
@@ -140,8 +140,8 @@ class FruitDetector:
         *,
         arm_origin_robot_mm: tuple[float, float, float] = ARM_ORIGIN_ROBOT_MM,
         fruit_diameter_mm: float = FRUIT_DIAMETER_MM,
-        min_z_mm: float = MIN_TAG_Z_MM,
-        max_z_mm: float = MAX_TAG_Z_MM,
+        min_z_mm: float = MIN_MARKER_Z_MM,
+        max_z_mm: float = MAX_MARKER_Z_MM,
         lab_config_path: Path = DEFAULT_FRUIT_LAB_CONFIG_PATH,
     ) -> None:
         self.calibration = calibration
@@ -201,7 +201,7 @@ class FruitDetector:
         solidity: float,
         confidence: float,
         calib: CameraCalibration,
-    ) -> FruitDetection:
+    ) -> Optional[FruitDetection]:
         fx = float(calib.camera_matrix[0, 0])
         est_z_apparent = fx * self.fruit_diameter_mm / max(1e-6, 2.0 * float(radius_px))
         if est_z_apparent < self.min_z_mm or est_z_apparent > self.max_z_mm:
@@ -377,8 +377,9 @@ class FruitDetector:
             if not overlaps:
                 kept.append(cand)
 
-        detections = [
-            self._build_detection(
+        detections: list[FruitDetection] = []
+        for c in kept:
+            det = self._build_detection(
                 fruit_color=c["fruit_color"],
                 center_px=c["center_px"],
                 radius_px=c["radius_px"],
@@ -389,8 +390,8 @@ class FruitDetector:
                 confidence=c["confidence"],
                 calib=calib,
             )
-            for c in kept
-        ]
+            if det is not None:
+                detections.append(det)
         detections.sort(key=lambda d: (not d.in_workspace, -d.confidence))
         return detections
 
@@ -542,17 +543,17 @@ class OnnxYoloFruitDetector:
             cy = by + bh / 2.0
             color_name = self.class_names[class_ids[idx]]
             area = float(math.pi * radius * radius)
-            results.append(
-                self._geom_helper._build_detection(
-                    fruit_color=color_name,
-                    center_px=(cx, cy),
-                    radius_px=radius,
-                    bbox_xywh=(bx, by, bw, bh),
-                    area_px=area,
-                    circularity=1.0,
-                    solidity=1.0,
-                    confidence=scores[idx],
-                    calib=calib,
-                )
+            det = self._geom_helper._build_detection(
+                fruit_color=color_name,
+                center_px=(cx, cy),
+                radius_px=radius,
+                bbox_xywh=(bx, by, bw, bh),
+                area_px=area,
+                circularity=1.0,
+                solidity=1.0,
+                confidence=scores[idx],
+                calib=calib,
             )
+            if det is not None:
+                results.append(det)
         return results

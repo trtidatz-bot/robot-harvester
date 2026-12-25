@@ -50,7 +50,7 @@ enum ImuOdomFlags : uint8_t {
 enum DriveMode : uint8_t {
   DRIVE_STOP       = 0,
   DRIVE_CRUISE_PID = 1,
-  DRIVE_SLOW_QR    = 2,
+  DRIVE_SLOW_TREE  = 2,
   DRIVE_TEST_FWD   = 3,
   DRIVE_TEST_REV   = 4
 };
@@ -100,9 +100,9 @@ enum VisionFsmState : uint8_t {
 
 enum VisionFlags : uint8_t {
   VF_CAM_MAIN_ERR      = 0x01,
-  VF_CAM_QR_ERR        = 0x02,
+  VF_CAM_TREE_ERR      = 0x02,
   VF_CAM_MAIN_UNSTABLE = 0x04,
-  VF_CAM_QR_UNSTABLE   = 0x08,
+  VF_CAM_TREE_UNSTABLE = 0x08,
   VF_STREAM_ACTIVE     = 0x10
 };
 
@@ -148,11 +148,11 @@ static_assert(sizeof(NackPayload) == 2, "NackPayload must be 2 bytes");
 // 0x11 MSG_VISION_HEALTH (<BBHHBBBBH -> 12 bytes)
 struct VisionHealthPayload {
   uint8_t  cam_main_status;   // 0=INIT, 1=OK, 2=UNSTABLE, 3=FAIL
-  uint8_t  cam_qr_status;     // 0=INIT, 1=OK, 2=UNSTABLE, 3=FAIL
+  uint8_t  cam_tree_status;   // 0=INIT, 1=OK, 2=UNSTABLE, 3=FAIL
   uint16_t cam_main_fps_x10;  // FPS * 10
-  uint16_t cam_qr_fps_x10;    // FPS * 10
-  uint8_t  tag_count;         // Detected AprilTag count
-  uint8_t  qr_tree_id;        // Nearest QR tree ID (0 if none)
+  uint16_t cam_tree_fps_x10;  // FPS * 10
+  uint8_t  fruit_aruco_count; // Detected fruit ArUco 15x15mm count (ID 10-99)
+  uint8_t  tree_aruco_id;     // Nearest tree ArUco 75x75mm ID (1-6, 0 if none)
   uint8_t  fsm_state;         // VisionFsmState
   uint8_t  vision_flags;      // VisionFlags bitmask
   uint16_t uptime_s;          // Vision service uptime (s, saturates at 65535)

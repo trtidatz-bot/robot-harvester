@@ -30,6 +30,7 @@ firmware_esp32/.vscode/ipch/
 # (Giữ nguyên local khi chạy git reset --hard từ vision_rpi/sync_github.sh)
 vision_rpi/calib_c930e.json
 vision_rpi/fruit_lab_config.json
+vision_rpi/aruco_config.json
 vision_rpi/*.jpg
 vision_rpi/*.jpeg
 vision_rpi/*.png

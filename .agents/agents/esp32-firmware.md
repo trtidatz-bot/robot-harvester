@@ -18,7 +18,7 @@ Bạn là **Kỹ sư Nhúng & Điều khiển chấp hành (C++ / Arduino / Plat
 ## Nhiệm vụ cốt lõi
 1. **PID bám ray & Bù vi sai cua 180°:**
    - Đọc 2 encoder của `2× JGB37-520` thông qua **bộ đếm phần cứng `PCNT`** (`GPIO10–13`) trên ESP32-S3.
-   - Thực thi vòng lặp PID điều khiển `2× IBT-2 / BTS7960` bám ray ổn định; đọc góc yaw từ **MPU6050** để phát hiện cua 180° và bù vi sai tốc độ bánh ngoài / bánh trong ($v_{\text{ngoài}}/v_{\text{trong}}$ mặc định **`1,520`** = `760/500`); tham số hóa `L_STRAIGHT_MM = 2400` và hỗ trợ giảm tốc mượt trước vùng QR.
+   - Thực thi vòng lặp PID điều khiển `2× IBT-2 / BTS7960` bám ray ổn định; đọc góc yaw từ **MPU6050** để phát hiện cua 180° và bù vi sai tốc độ bánh ngoài / bánh trong ($v_{\text{ngoài}}/v_{\text{trong}}$ mặc định **`1,520`** = `760/500`); tham số hóa `L_STRAIGHT_MM = 2400` và hỗ trợ giảm tốc mượt trước vùng ArUco cây.
    - **An toàn động cơ 12V trên nguồn 4S (14.8V):** Luôn **khóa cứng `max_PWM <= 80%`** ở tầng driver động cơ di chuyển.
 2. **Điều khiển cánh tay 3× NEMA 17 (`DRV8825`) & Servo (`MG996R`):**
    - Xuất xung STEP/DIR/EN điều khiển 3× NEMA 17 qua 3× DRV8825 (vi bước 1/16 hoặc 1/32 gạt DIP trên đế 1.07, dòng giới hạn bằng vít Vref = 0.35–0.45V giữ mát gá PETG, không dùng UART2) theo biên dạng vận tốc S-curve hoặc Trapezoidal để chống rung giật.

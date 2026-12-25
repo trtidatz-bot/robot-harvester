@@ -29,8 +29,8 @@
   - Khoảng cách ngang từ tâm robot (giữa 2 ray) tới tâm cây = `630 mm`; tới mép ngoài tán cây = `330 mm`; tới tâm trái sát mép tán ≈ **`350–390 mm`**.
 - **Trái cây & Tag nhận diện:**
   - Số lượng chính thức: **3 cây/sân × 5 trái/cây = 15 trái sân nhà** (màu đỏ/vàng), **treo ngẫu nhiên** trên cây `H = 900 / 1200 mm`.
-  - Đường kính trái: **`Ø80 mm`**, mỗi trái treo kèm **`AprilTag (35 × 35 mm)`** *(họ mã chưa chốt)* để camera quét ra tọa độ 3D từ camera tới trái phục vụ điều khiển cánh tay tới hái.
-- **Thẻ QR định vị cây:** 6 thẻ **khả năng cao nằm ngay giữa khe `200 mm` của 2 thanh ray** như hình sa bàn mẫu ở cả 2 phía thẳng (2 phía đối diện của mỗi cây), **chỉ cung cấp thông tin định vị cây** (ID cây/mặt tiếp cận).
+  - Đường kính trái: **`Ø80 mm`**, mỗi trái treo kèm **`ArUco (15 × 15 mm)`** chuẩn **`DICT_4X4_100` (`ID 10–99`)** để camera quét ra tọa độ 3D từ camera tới trái phục vụ điều khiển cánh tay tới hái.
+- **Thẻ định danh cây:** 6 thẻ **`ArUco (75 × 75 mm)`** chuẩn **`DICT_4X4_100` (`ID 1–6`, `T1..T6`)** đặt ngay giữa khe `200 mm` của 2 thanh ray ở cả 2 phía thẳng (2 phía đối diện của mỗi cây), **chỉ cung cấp thông tin định vị cây** (ID cây/mặt tiếp cận).
 - **Bố trí 2 sân đối kháng:** Hai sân đặt **kế bên nhau** *(không có đường ray nối giữa 2 sân)* → mỗi đội chạy độc lập trên vòng ray chữ O sân nhà.
 - **Giỏ / Thùng tiếp nhận trái tại điểm xuất phát:**
   - Kết cấu: **`Thùng đỏ / xanh (600 × 400 mm) + ống trụ Ø250 mm`** canh giữa chiều dài ray; **chiều cao miệng ống tạm chốt theo `Inventor/Sa_Ban_Sample.ipt` là `Z = 400 mm` từ mặt sàn (`340 mm` trên đỉnh ray `Z = 60 mm`)**.
@@ -44,8 +44,8 @@
 | **Tiết diện ray, khe `200`, `R790`, vi sai cua** | `60×60 mm`, khe `200 mm`, `R_c_in = 500`, `R_c_out = 760`, tỷ số `1,520` | **Giữ nguyên** (`60×60`, khe `200`, `R530`, `R790`, tim–tim `260`) | Hệ bánh gờ nông `D60 + O-ring` và tỷ số vi sai `1,520` giữ nguyên |
 | **Chân đỡ đường ray** | Đặt bệt sàn gạch | **ĐÃ XÁC NHẬN: Không có chân nâng ray**, ray `60×60` đặt trực tiếp trên sàn (`Z_rail_top = 60 mm`) | Khớp `Inventor/Sa_Ban_Sample.ipt`; bỏ bước quy đổi chiều cao chân nâng ray |
 | **Số lượng cây & chiều cao cây** | **4 cây** cao **~1 m** (`20 trái`/sân nhà) | **Đã chốt: 3 cây thông** `Ø600`, **`H = 900 / 1200 mm`**, **trái treo ngẫu nhiên** (**15 trái**/sân nhà) | Bỏ phương án 4 cây; thị giác & IK tham số hóa cho cả 2 cỡ cây `900/1200 mm` |
-| **Đường kính trái & Tag** | Giả định `D = 50–70 mm`, không đề cập Tag | **Quả `Ø80 mm` treo kèm `AprilTag 35×35 mm`** *(họ mã chưa chốt)* | Mở rộng ngàm kẹp lên `105–115 mm`; dùng `AprilTag` giải tọa độ 3D (`solvePnP` + `TAG_TO_FRUIT_OFFSET`) |
-| **Vai trò & vị trí thẻ QR** | Giả định dưới gốc cây | **Khả năng cao nằm giữa khe `200 mm` giữa 2 thanh ray như sa bàn mẫu; chỉ định vị cây** | `Camera RPi V1.3 (OV5647 5MP, CSI)` nhìn xuống khe `200 mm` xác định ID cây, không lấy tọa độ trái từ QR |
+| **Đường kính trái & Tag** | Giả định `D = 50–70 mm`, không đề cập Tag | **Quả `Ø80 mm` treo kèm `ArUco 15×15 mm` (`DICT_4X4_100`, `ID 10–99`)** | Mở rộng ngàm kẹp lên `105–115 mm`; dùng `ArUco` giải tọa độ 3D (`solvePnP` chụp tĩnh `1920×1080` + `TAG_TO_FRUIT_OFFSET`) |
+| **Vai trò & vị trí thẻ định danh cây** | Giả định dưới gốc cây | **6 thẻ `ArUco 75×75 mm` (`DICT_4X4_100`, `ID 1–6`, `T1..T6`) giữa khe `200 mm`; chỉ định vị cây** | `Camera RPi V1.3 (OV5647 5MP, CSI)` thuần `cv2.aruco` nhìn xuống khe `200 mm` xác định ID cây, không lấy tọa độ trái từ thẻ cây |
 | **Bố trí 2 sân thi đấu** | Để mở khả năng kết nối sang sân đối phương | **Hai sân đặt kế bên nhau, không nối ray** | Tập trung 100% sân nhà (**tối đa 15 trái**), đặt Soft Limit không vươn chạm sân bạn |
 | **Giỏ nhận trái tại điểm xuất phát** | Chưa có kích thước, giả định đặt sát mép ngoài ray | **Thùng `600×400` + ống trụ `Ø250`** (tạm lấy miệng **`Z = 400 mm`** theo `Sa_Ban_Sample.ipt`), mép thùng cách ray **`300 mm`** | Tâm ống cách tâm xe `660 mm`, cấm phóng trái; tay MK2 v2 gắp từng trái từ `Storage_Bin_3Lane` thả vào miệng ống `Ø250 mm` (`Z = 400 mm`) |
 
@@ -57,7 +57,7 @@
 |---|---|---|
 | **Robot di động** | Di chuyển trên ray chữ O (đội tự chọn hướng); khởi động, dừng, đổi hướng và dừng ổn định khi thao tác; kích thước **đăng ký trước**; khối lượng **phù hợp khả năng chịu tải của đường ray** | Chạy 1 chiều cùng chiều kim đồng hồ; `4×` bánh xe tự vẽ CAD & in 3D PETG v2 (`D60mm`, vành gờ `D_flange = 100 mm`, dày dọc trục `7,0 mm`, sâu hướng kính `20 mm`, rộng `74 mm`, `F_out = 186,0 mm`; *sẽ rà lại biên ôm cua khi thu nhỏ Inventor*) lồng `8×` vòng O-ring NBR (kèm đối trọng thép đáy khung); ray đặt trực tiếp trên sàn (`Z = 0..60 mm`, không có chân nâng) |
 | **Cánh tay & Cơ cấu thu hoạch** | Bắt buộc có cánh tay hoặc cơ cấu thao tác (kẹp, móc/kéo, đẩy kết hợp hứng hoặc hút nếu an toàn); không bắt buộc tay công nghiệp nhiều DoF (`2–4 DoF` là phù hợp), thể hiện kiến thức *Robotics 1* (động học, truyền động, không gian làm việc, điều khiển) | EEZYbotARM MK2 (`3 DoF` + servo kẹp `MG996R` = 4 cơ cấu chấp hành), có tháo móc an toàn trục Z `+2,5 cm` và kiểm soát Soft Limit |
-| **Thị giác máy & AI** | Nhận dạng trái bằng **thị giác máy hoặc AI** là **bắt buộc** (màu sắc, hình dạng, ngưỡng màu, ROI, OpenCV, YOLO, CNN... không bắt buộc học sâu); nhận biết vị trí cây bằng **mã QR** hoặc cơ chế định vị được BTC chấp thuận | Kết hợp `Camera RPi V1.3 (OV5647 5MP, CSI)` (đọc QR trong khe `200 mm`) + `Logitech C930e/C930c` (mặc định thuần `AprilTag-Only` `35×35 mm` định vị 3D `solvePnP`; tùy chọn dự phòng `--enable-fruit` CIE Lab / YOLOv8n) |
+| **Thị giác máy & AI** | Nhận dạng trái bằng **thị giác máy hoặc AI** là **bắt buộc** (màu sắc, hình dạng, ngưỡng màu, ROI, OpenCV, YOLO, CNN... không bắt buộc học sâu); nhận biết vị trí cây bằng **mã định danh** hoặc cơ chế định vị được BTC chấp thuận | Kết hợp `Camera RPi V1.3 (OV5647 5MP, CSI)` thuần `cv2.aruco` (đọc `ArUco 75×75 mm` `ID 1–6` trong khe `200 mm`) + `Logitech C930e/C930c` (chụp tĩnh `1920×1080` quét `ArUco 15×15 mm` `ID 10–99` `solvePnP`; tùy chọn dự phòng `--enable-fruit` CIE Lab / YOLOv8n) |
 | **Thùng chứa & Giao trái** | Bắt buộc có thùng chứa tích hợp giữ trái ổn định, hạn chế rơi khi chạy/cua; đủ dung tích và cho phép giao trái vào giỏ tại điểm xuất phát theo quy trình đã đăng ký | Thùng 3 làn `Storage_Bin_3Lane` chứa **15–20 trái `Ø80 mm`** (không cửa xả); khi về đích cánh tay MK2 gắp từng trái từ thùng thả vào miệng ống `Ø250 mm` |
 
 ---
@@ -66,7 +66,7 @@
 
 ### 4.1. Một chu trình thu hoạch hoàn chỉnh (6 bước)
 1. **Xuất phát** tại vị trí quy định (điểm xuất phát có giỏ/ống `Ø250` bên ngoài ray).
-2. **Di chuyển trên ray**, đọc mã QR xác định ID cây và phía tiếp cận.
+2. **Di chuyển trên ray**, đọc mã ArUco cây (`75×75 mm`, `ID 1–6`) xác định ID cây và phía tiếp cận.
 3. **Nhận dạng trái** bằng thị giác máy / AI và xác định tọa độ mục tiêu.
 4. **Tiếp cận và thu hoạch** bằng cánh tay và cơ cấu kẹp/móc/đẩy.
 5. **Đưa trái vào thùng chứa** gắn trên robot, giữ ổn định khi di chuyển.
@@ -131,9 +131,9 @@ $$S = 10 \times N_{\text{nhà}} + 15 \times N_{\text{đối\_phương}} + B$$
 ### 6.2. Các hành vi KHÔNG được phép
 - **CẤM** sử dụng **lưỡi cắt sắc**, **cơ cấu phóng trái**, vật liệu dễ cháy hoặc cơ cấu gây nguy hiểm.
 - **CẤM** chạm vào robot khi đang thi, trừ khi trọng tài yêu cầu dừng để xử lý sự cố.
-- **CẤM** cản trở, phá hoại hoặc gây nhiễu **camera, mã QR, cảm biến và hệ thống điều khiển** của đối thủ (thể lệ gốc **không cấm Wi-Fi**, nhưng để bảo toàn `+10đ` tự động hóa và đúng luật chống can thiệp thủ công, Wi-Fi chỉ dùng ở chế độ **giám sát thụ động Read-Only** — xem live 2 camera & telemetry, tuyệt đối không gửi lệnh điều khiển từ xa trong khi thi).
+- **CẤM** cản trở, phá hoại hoặc gây nhiễu **camera, mã ArUco/định danh, cảm biến và hệ thống điều khiển** của đối thủ (thể lệ gốc **không cấm Wi-Fi**, nhưng để bảo toàn `+10đ` tự động hóa và đúng luật chống can thiệp thủ công, Wi-Fi chỉ dùng ở chế độ **giám sát thụ động Read-Only** — xem live 2 camera & telemetry, tuyệt đối không gửi lệnh điều khiển từ xa trong khi thi).
 - **CẤM** làm rơi, phá hoặc di chuyển trái nhằm ngăn đối thủ thu hoạch.
-- Trọng tài có quyền **dừng lượt thi ngay lập tức** khi có nguy hiểm hoặc khi robot làm thay đổi vị trí cây, mã QR, thiết bị sa bàn.
+- Trọng tài có quyền **dừng lượt thi ngay lập tức** khi có nguy hiểm hoặc khi robot làm thay đổi vị trí cây, mã ArUco, thiết bị sa bàn.
 
 ---
 
@@ -142,7 +142,7 @@ $$S = 10 \times N_{\text{nhà}} + 15 \times N_{\text{đối\_phương}} + B$$
 - **Đã chốt / tạm chốt:**
   - **3 cây thông/sân** (`Ø600 mm`, có khả năng có cả cây `H = 900 mm` và `1200 mm`, **15 trái `Ø80 mm` treo ngẫu nhiên**), **2 sân đặt kế bên nhau (không nối ray)**, **hạn đăng ký trước `10/12`**.
   - **Không có chân nâng ray** (`Z_rail_top = 60 mm` đặt trực tiếp trên sàn); **miệng ống trụ `Ø250 mm`** tạm lấy theo `Inventor/Sa_Ban_Sample.ipt` là **`Z = 400 mm` từ mặt sàn (`340 mm` trên đỉnh ray)**.
-  - **Thẻ `QR`** khả năng cao đặt ở giữa khe `200 mm` như sa bàn mẫu (chỉ định vị cây); `AprilTag 35×35 mm` treo cùng trái để quét tọa độ 3D.
+  - **Đã chốt chuẩn mã `ArUco DICT_4X4_100`:** cây **`75×75 mm` (`ID 1–6`, `T1..T6`)** đặt giữa khe `200 mm` (chỉ định vị cây); trái **`15×15 mm` (`ID 10–99`)** treo cùng trái để quét tọa độ 3D (`solvePnP` chụp tĩnh `1920×1080`).
 - **Còn mở cần chốt thêm:**
-  1. **Chuẩn mã `AprilTag`, `TAG_TO_FRUIT_OFFSET` & định dạng chuỗi `QR`:** Họ mã `AprilTag` (`tag36h11`, `tag25h9`...) vẫn chưa chốt; vị trí treo tag so với tâm quả (`TAG_TO_FRUIT_OFFSET`) và định dạng chuỗi `QR` thực tế.
+  1. **`ARUCO_TO_FRUIT_OFFSET` & kiểm chứng viền trắng (*quiet zone*):** Vị trí treo mã `ArUco 15×15 mm` so với tâm quả (`ARUCO_TO_FRUIT_OFFSET`) và thử nghiệm đọc mã thực tế khi cắt dán theo PDF.
   2. **Khối lượng trái mẫu `Ø80 mm` & đợt thu nhỏ CAD Inventor (`merging.iam`):** Xác nhận khối lượng trái mẫu để kiểm tra mô-men cuối cùng, và hoàn tất lịch trình thu nhỏ kích thước Base 2 tầng `merging.iam` (*chưa chỉnh sửa CAD*; trục bánh trước `Ø8×345 mm` đã chốt bằng `4× long đền nhỏ M8` + `2× IC37256`).

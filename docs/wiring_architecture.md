@@ -144,7 +144,7 @@ Tổng kiểm kê: **6 + 5 + 2 + 6 + 4 + 8 = 31 hạng mục** (khớp 100% [bom
 | | `1.23` | Dây AWG14–22, dây 2 lõi `KW12-3`, `XT60E-F`, `3× JST-XH 4P`, `4× bus 4P`, `2× Ferrite 5mm`, gen co | 1 | Phụ kiện dẫn dòng/lọc nhiễu | Dây `KW12-3`; Ferrite kẹp cáp USB cam | Star Ground |
 | **2. Thị giác RPi 4 (5)** | `A4` | Raspberry Pi 4B 4GB + Vỏ nhôm 2 quạt | 1 | Pi: `USB-C 5V`; Quạt: `WH-468 5V` | Header J8 `Pin 6/8/10` UART `/dev/ttyAMA0` | Star Ground / J8 Pin 6 |
 | | `A5` | Thẻ nhớ MicroSD 32GB (thẻ CHÍNH) | 1 | Khe MicroSD RPi 4 | RPi OS Lite 64-bit Trixie + `zram` 2GB (đã bỏ OverlayFS) | Trên bo RPi 4 |
-| | `A1` | Webcam USB Logitech C930e/C930c | 1 | USB 2.0 RPi 4 (`5V`) | `/dev/v4l/by-id/...` (`MJPEG 640x480 @ 30fps` preview & chụp tĩnh `1280x720` `AprilTag`) + 2× Ferrite | Qua cáp USB RPi 4 |
+| | `A1` | Webcam USB Logitech C930e/C930c | 1 | USB 2.0 RPi 4 (`5V`) | `/dev/v4l/by-id/...` (`MJPEG 640x480 @ 30fps` preview & chụp tĩnh `1920x1080` `ArUco 15x15mm ID 10-99`) + 2× Ferrite | Qua cáp USB RPi 4 |
 | | `1.10a` | Camera RPi V1.3 `OV5647 5MP` (CSI) | 1 | Cáp FFC `3.3V` từ RPi 4 | Cổng `CSI-2 CAMERA`, cáp `≤ 15–20 cm` | Qua cáp FFC RPi 4 |
 | | `1.10b` | Mạch 20 LED Siêu Sáng MicroUSB 5V | 1 | `WH-468 5.00V` (tách khỏi Pi) | Cấp nguồn cố định `5V` (dán tản sáng mờ) | Star Ground `WH-468` |
 | **3. Di chuyển bám ray (2)** | `A3` | 2× Mạch cầu H `IBT-2` (BTS7960) | 2 | Động lực `14.8V`; Logic `3.3V` | `GPIO4–7` (`PWM <= 80%`), `R_EN/L_EN = 3.3V` | `B-` về Star Ground |
@@ -264,7 +264,7 @@ Tổng kiểm kê: **6 + 5 + 2 + 6 + 4 + 8 = 31 hạng mục** (khớp 100% [bom
 | **Header J8 — `Pin 2, 4`** | Hàng chẵn, chân 1–2 | `5V` *(KHÔNG DÙNG)* | Để trống & che cách điện | Cấp nguồn qua USB-C an toàn hơn |
 | **Cổng `USB-C (PWR IN)`** | Cạnh hông nguồn | Cấp nguồn `5.00V` cho RPi 4B | Ngõ ra `WH-468 5V 5A` (`1.21`) | Dây lõi to **`AWG18–20` dài `≤ 30 cm`** (không dùng dây sạc mỏng `AWG24–28`) |
 | **Cổng `USB 2.0` (Màu đen)** | 1 trong 2 cổng đen | `Logitech C930e/C930c` (`A1`) | Webcam chính Eye-to-Hand | Tránh cổng USB 3.0 xanh để không nhiễu Wi-Fi `2.4 GHz`; kẹp **`2× Ferrite 5mm`** |
-| **Cổng `CSI-2 (CAMERA)`** | Giữa jack 3.5mm và `HDMI1` | `Camera RPi V1.3 OV5647` (`1.10a`) | Camera đọc QR khe ray `200 mm` | **KHÔNG** cắm nhầm cổng `DISPLAY`. Cáp FFC `≤ 15–20 cm`: **mặt đồng quay về HDMI1**, mặt xanh quay về Ethernet/USB |
+| **Cổng `CSI-2 (CAMERA)`** | Giữa jack 3.5mm và `HDMI1` | `Camera RPi V1.3 OV5647` (`1.10a`) | Camera đọc ArUco cây khe ray `200 mm` | **KHÔNG** cắm nhầm cổng `DISPLAY`. Cáp FFC `≤ 15–20 cm`: **mặt đồng quay về HDMI1**, mặt xanh quay về Ethernet/USB |
 | **Khe `MicroSD`** | Mặt dưới bo mạch | `Thẻ nhớ 32GB` (`A5`) | OS Lite 64-bit Trixie | Chừa khe thoáng trên gá PETG để rút thẻ backup nhanh |
 | **Tách khỏi bo RPi 4B** | Đấu thẳng cầu đấu `WH-468` | `2× Quạt vỏ nhôm (A4)` + `20 LED 5V (1.10b)` | Ngõ ra `WH-468 5V 5A` (`1.21`) | **CẤM** lấy từ USB hoặc Pin 2/4 của Pi (tránh quá dòng 1.2A USB làm rớt cam) |
 

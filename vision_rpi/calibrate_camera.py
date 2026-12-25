@@ -181,8 +181,8 @@ def capture_chessboard_frames(
 def main() -> int:
     parser = argparse.ArgumentParser(description="Hiệu chuẩn camera Logitech C930e/C930c")
     parser.add_argument("--source", default="auto", help="auto | device index (0) | /dev/videoX")
-    parser.add_argument("--width", type=int, default=1280, help="Chiều rộng trước khi xoay (mặc định 1280)")
-    parser.add_argument("--height", type=int, default=720, help="Chiều cao trước khi xoay (mặc định 720)")
+    parser.add_argument("--width", type=int, default=1920, help="Chiều rộng trước khi xoay (mặc định 1920)")
+    parser.add_argument("--height", type=int, default=1080, help="Chiều cao trước khi xoay (mặc định 1080)")
     parser.add_argument("--cols", type=int, default=9, help="Số góc trong theo chiều ngang bàn cờ")
     parser.add_argument("--rows", type=int, default=6, help="Số góc trong theo chiều dọc bàn cờ")
     parser.add_argument("--square-mm", type=float, default=25.0, help="Kích thước 1 ô bàn cờ (mm)")

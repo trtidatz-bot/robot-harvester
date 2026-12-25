@@ -62,7 +62,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `0x01` | `MSG_ACK` | Hai chiều | `2B` (`<BB`) | `ack_seq`, `ack_msg_type` |
 | `0x02` | `MSG_NACK` | Hai chiều | `2B` (`<BB`) | `nack_seq`, `err_code` |
 | `0x10` | `MSG_HEARTBEAT` | Hai chiều | `0..4B` | Gói giữ nhịp dự phòng (rỗng hoặc `uptime_s`) |
-| `0x11` | `MSG_VISION_HEALTH` | RPi → ESP32 | **`12B`** (`<BBHHBBBBH`) | Trạng thái 2 camera, FPS, số AprilTag, ID cây QR, FSM state |
+| `0x11` | `MSG_VISION_HEALTH` | RPi → ESP32 | **`12B`** (`<BBHHBBBBH`) | Trạng thái 2 camera, FPS, số ArUco trái, ID ArUco cây, FSM state |
 | `0x21` | `MSG_ESP_TELEMETRY` | ESP32 → RPi | **`10B`** (`<BHBhhh`) | Trạng thái trận đấu `230s`, mã lỗi HW, góc ước lượng 3 khớp cánh tay |
 | `0x22` | `MSG_IMU_ODOM` | ESP32 → RPi (`5 Hz`) | **`34B`** (`<hhhhhhhhhhhiiHBB`) | Góc Euler MPU6050, Accel/Gyro, vận tốc & quãng đường 2 bánh, cờ E-Stop |
 | `0x23` | `MSG_NET_STATUS` | ESP32 → RPi (`0.5 Hz` / on-change) | **`10B`** (`<BB4sbbH`) | Trạng thái Wi-Fi, IPv4, RSSI, cờ sẵn sàng/khóa `ArduinoOTA` |
@@ -78,13 +78,13 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
 |---:|---|---|---|
 | `0` | `cam_main_status` | `uint8` | Camera 1 (`Logitech C930e` USB): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
-| `1` | `cam_qr_status` | `uint8` | Camera 2 (`RPi V1.3 OV5647` CSI): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
+| `1` | `cam_tree_status` | `uint8` | Camera 2 (`RPi V1.3 OV5647` CSI): `0=INIT`, `1=OK`, `2=UNSTABLE`, `3=FAIL` |
 | `2..3` | `cam_main_fps_x10` | `uint16` | FPS Camera 1 nhân `10` (VD: `300` = `30.0 fps`) |
-| `4..5` | `cam_qr_fps_x10` | `uint16` | FPS Camera 2 nhân `10` (VD: `300` = `30.0 fps`) |
-| `6` | `tag_count` | `uint8` | Số lượng `AprilTag 35×35 mm` đang nhận diện (`0..255`) |
-| `7` | `qr_tree_id` | `uint8` | ID cây QR gần nhất (`0` nếu chưa đọc được cây nào) |
+| `4..5` | `cam_tree_fps_x10` | `uint16` | FPS Camera 2 nhân `10` (VD: `300` = `30.0 fps`) |
+| `6` | `fruit_aruco_count` | `uint8` | Số lượng **`ArUco` trái `15×15 mm` (`DICT_4X4_100`, `ID 10–99`)** đang nhận diện (`0..255`) |
+| `7` | `tree_aruco_id` | `uint8` | ID cây **`ArUco 75×75 mm` (`DICT_4X4_100`, `ID 1–6`)** gần nhất (`0` nếu chưa đọc được cây nào) |
 | `8` | `fsm_state` | `uint8` | `0=BOOT`, `1=READY`, `2=CRUISE`, `3=STOP_AT_TREE`, `4=VISION_IK`, `5=PICK_DEPOSIT`, `6=CUTOFF_RETURN`, `7=DONE`, `255=FAULT` |
-| `9` | `vision_flags` | `uint8` | Bitmask cờ cảnh báo:<br>• `bit0 (0x01)`: `CAM_MAIN_ERR`<br>• `bit1 (0x02)`: `CAM_QR_ERR`<br>• `bit2 (0x04)`: `CAM_MAIN_UNSTABLE`<br>• `bit3 (0x08)`: `CAM_QR_UNSTABLE`<br>• `bit4 (0x10)`: `STREAM_ACTIVE` (HTTP MJPEG live monitor đang chạy) |
+| `9` | `vision_flags` | `uint8` | Bitmask cờ cảnh báo:<br>• `bit0 (0x01)`: `CAM_MAIN_ERR`<br>• `bit1 (0x02)`: `CAM_TREE_ERR`<br>• `bit2 (0x04)`: `CAM_MAIN_UNSTABLE`<br>• `bit3 (0x08)`: `CAM_TREE_UNSTABLE`<br>• `bit4 (0x10)`: `STREAM_ACTIVE` (HTTP MJPEG live monitor đang chạy) |
 | `10..11` | `uptime_s` | `uint16` | Thời gian chạy dịch vụ thị giác (giây, bão hòa tại `65535`) |
 
 > **Tiêu chí ổn định camera phía RPi (`vision_rpi/`):**
@@ -132,7 +132,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 
 | Gói | Struct | Payload | Chi tiết các trường |
 |---|---|---|---|
-| `0x30 CMD_DRIVE` | `<hHBB` | **`6B`** | `speed_mm_s` (`int16`), `max_dist_mm` (`uint16`, `0`=chạy liên tục), `mode` (`0=STOP, 1=CRUISE_PID, 2=SLOW_QR, 3=TEST_FWD, 4=TEST_REV`), `flags` (`bit0=use_imu_curve_diff`) |
+| `0x30 CMD_DRIVE` | `<hHBB` | **`6B`** | `speed_mm_s` (`int16`), `max_dist_mm` (`uint16`, `0`=chạy liên tục), `mode` (`0=STOP, 1=CRUISE_PID, 2=SLOW_TREE, 3=TEST_FWD, 4=TEST_REV`), `flags` (`bit0=use_imu_curve_diff`) |
 | `0x31 CMD_STOP` | `<BB` | **`2B`** | `reason` (`0=NORMAL_BRAKE`, `1=SOFT_ESTOP`, `2=CLEAR_ESTOP`), `reserved` |
 | `0x32 CMD_SET_SPEED_CFG` | `<HBBH` | **`6B`** | `cruise_speed_mm_s` (`uint16`, `0..800`), `max_pwm_pct` (`uint8`, clamp `<= 80`), `reserved` (`uint8`), `diff_ratio_x1000` (`uint16`, mặc định `1520`) |
 | `0x40 CMD_ARM_MOVE` | `<hhhH` | **`8B`** | `base_deg_x10`, `sh_deg_x10`, `el_deg_x10` (`3× int16`), `speed_pct` (`uint16`) |
@@ -143,4 +143,4 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 
 ## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://rpi-harvester.local:5000/`)
 
-Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `AprilTag`, `QR tree ID`, mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard Read-Only `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors`, `/api/system/network`) và Serial debug của ESP32-S3.
+Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `ArUco` trái (`ID 10–99`), `tree_aruco_id` (cây `ArUco 75×75 mm`, `ID 1–6`), cấu hình động ArUco (`GET`/`POST /api/aruco/config`, khóa `HTTP 403` khi `match_active == 1`), mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors`, `/api/aruco`, `/api/tree`, `/api/aruco/config`, `/api/system/network`) và Serial debug của ESP32-S3.

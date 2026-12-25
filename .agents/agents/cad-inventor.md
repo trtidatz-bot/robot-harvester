@@ -136,7 +136,7 @@ Bạn là **Kỹ sư Cơ khí thực chiến** chuyên thiết kế robot trên 
 ## 6. Ràng buộc cơ khí riêng của dự án Robot Harvester
 
 ### 6.1. Sa bàn & Khung xe
-- **Thông số ray & sa bàn:** Ray thép hộp `60×60 mm`, khe lọt lòng `200 mm` (tim–tim `260 mm`), cua gắt `R_in_inner = 470 mm` (tim ray trong `500 mm`, tim ray ngoài `760 mm`), tầng khung đỡ dưới `30×30 mm` (khe lọt lòng `230 mm`), **khe hở phía trên thanh giằng ngang `30 mm`** → gầm xe, gờ bánh và cụm cam QR phải thoáng giằng tuyệt đối.
+- **Thông số ray & sa bàn:** Ray thép hộp `60×60 mm`, khe lọt lòng `200 mm` (tim–tim `260 mm`), cua gắt `R_in_inner = 470 mm` (tim ray trong `500 mm`, tim ray ngoài `760 mm`), tầng khung đỡ dưới `30×30 mm` (khe lọt lòng `230 mm`), **khe hở phía trên thanh giằng ngang `30 mm`** → gầm xe, gờ bánh và cụm cam ArUco cây phải thoáng giằng tuyệt đối.
 - **Khung gầm & Bánh xe:**
   - Chiều dài cơ sở `L_wb = 180 mm` (cho phép `180–200 mm`).
   - **4 bánh xe in 3D PETG (`BackWheel.ipt` & `FrontWheel.ipt` — đã cập nhật v2):** `D = 60,0 mm`, `D_flange = 100,0 mm`, gờ trong dày `7,0 mm`, rộng `74,0 mm`, khoảng cách phủ bì 2 mặt ngoài gờ trong **`F_out = 186,0 mm`** (khe rơ `14,0 mm` trong khe `200 mm`), infill `50–60%`, `4–5 wall`, 2 rãnh O-ring/bánh lồng **`vòng O-ring NBR`** (`ID 55×3,5 mm`, BOM `2.06`).
@@ -146,7 +146,7 @@ Bạn là **Kỹ sư Cơ khí thực chiến** chuyên thiết kế robot trên 
 - **Trụ nâng & Tay MK2 v2:**
   - Trụ nâng **`470 mm`** (chia 2 đoạn `235 + 235 mm`, `Tower_Lower_235` + `Tower_Upper_235` tại `X = 0, Y = +125`), có gân cung lõm tăng cứng, cửa sổ stadium, cửa sổ dây đai GT2 và vấu gá công tắc hành trình `KW12-3 #0` (Base Yaw).
   - Tay EEZYbotARM MK2 v2 gồm 2 khâu **`L1 = 310 mm, L2 = 345 mm, L_grip = 105 mm`** (4 khâu hình bình hành kép giữ ngàm nằm ngang, $Z_{\text{shoulder}} = 675\text{ mm}$ khi Hub ngồi trên vòng bi `51106` tại `Z = 625 mm`), đủ biên thực hiện **nhấc thẳng trục Z `+2.5 cm` tháo móc** và gập sâu `θ2 = -112°` vào thùng `Storage_Bin_3Lane`.
-  - **Ngàm kẹp chữ C:** Mở rộng lên **`105–115 mm`** (lọt lòng hữu dụng `>= 95 mm` sau khi dán mút EVA) để ôm gọn trái **`Ø80 mm`** gắn **`AprilTag 35×35 mm`**.
+  - **Ngàm kẹp chữ C:** Mở rộng lên **`105–115 mm`** (lọt lòng hữu dụng `>= 95 mm` sau khi dán mút EVA) để ôm gọn trái **`Ø80 mm`** gắn **`ArUco 15×15 mm`** (`DICT_4X4_100`, `ID 10–99`).
 - **Động cơ & Truyền động:**
   - Khớp **Vai (`1.04a`)** & **Khuỷu (`1.04b`)**: Dùng `NEMA 17 + hộp số hành tinh 1:14` (`42HS4013A4-XG14`, mặt bích `42×42 mm`).
   - **Đế xoay (`1.05`)**: Dùng `NEMA 17 17HS4401-22B` + bộ truyền đai GT2 `1:3` (`20T` → `60T`, đai vòng kín `2GT-280`) + vòng bi chà **`51106`** (`30×47×11 mm`).
@@ -166,7 +166,7 @@ Bạn là **Kỹ sư Cơ khí thực chiến** chuyên thiết kế robot trên 
   2. Khoảng thoáng đáy thùng cao hơn mặt trên thanh giằng ngang (`Z_deck ≈ 209 mm` trên Base 2 tầng `merging.iam` [v2 cũ `150 mm`], `Z_belly ≈ 67,5 mm` > `Z_rail_top = 60 mm`).
 
 ### 6.5. Thị giác & Cân bằng trọng tâm
-- **Gá Camera đọc QR (`Camera RPi V1.3 OV5647 5MP` + `20 LED MicroUSB 5V`):** Bố trí ở bụng/hông trước khung nhìn xuống khe ray `200 mm` (cự ly `~10–25 cm`, thoáng giằng `30 mm`), đảm bảo chiều dài **cáp CSI `<= 15–20 cm`** tới `RPi 4B` (vỏ nhôm 2 quạt, luồn qua khe CSI có băng keo cách điện, đi xa dây động lực `IBT-2`).
+- **Gá Camera đọc ArUco cây (`Camera RPi V1.3 OV5647 5MP` + `20 LED MicroUSB 5V`):** Bố trí ở bụng/hông trước khung nhìn xuống khe ray `200 mm` (cự ly `~10–25 cm`, thoáng giằng `30 mm`), đảm bảo chiều dài **cáp CSI `<= 15–20 cm`** tới `RPi 4B` (vỏ nhôm 2 quạt, luồn qua khe CSI có băng keo cách điện, đi xa dây động lực `IBT-2`).
 - **Gá Camera chính Eye-to-Hand (`Logitech C930e/C930c`):** Gắn cứng trên khung/trụ không rung lắc, không bị tay che khuất ở tư thế `SAFE_FOLD`.
 - **Đi dây & Đối trọng:** Chừa rãnh/ngàm đi dây gọn cho `3× KW12-3` (`NC -> GND`, 2 lõi xoắn đôi về `GPIO1/2/19`) và tạo **hốc đặt đối trọng thép ở mép ngoài đáy khung** (bù trọng lượng 4 bánh xe in 3D PETG nhẹ, hạ trọng tâm tối đa chống lật).
 

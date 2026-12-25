@@ -33,14 +33,14 @@
 
 ---
 
-## 1A. Thông số Cây, Trái, Thẻ QR & Giỏ đựng trái (Đã cập nhật theo Slide 5 & Xác nhận đội thi)
+## 1A. Thông số Cây, Trái, Thẻ ArUco Cây & Giỏ đựng trái (Đã cập nhật theo Slide 5 & Xác nhận đội thi)
 
 | Hạng mục | Giá trị chính thức | Suy diễn hình học phục vụ Robotics 1 |
 |---|---|---|
 | **Số lượng, loại cây & bố trí 2 sân** | **ĐÃ CHỐT: 3 cây thông/sân** (`Ø600 mm`, `H = 900 / 1200 mm`); **2 sân đặt kế bên nhau, không nối ray** | Tổng **15 trái sân nhà**; giữ Soft Limit không cho tay vươn chạm khu vực sân bạn |
 | **Khoảng cách ngang tới cây (tính từ tâm xe)** | Tâm xe → tâm cây = **`630 mm`**; tới mép tán = **`330 mm`** | Khoảng cách ngang từ tâm xe tới **tâm trái** gần mép tán ≈ **`350–390 mm`** |
-| **Trái cây & Tag nhận diện** | **5 trái/cây** (đỏ/vàng), đường kính **`Ø80 mm`**, **treo ngẫu nhiên** trên cây `H = 900 / 1200 mm`, mỗi trái treo kèm **`AprilTag (35 × 35 mm)`** | Ngàm kẹp mở rộng **`105–115 mm`**; thị giác + IK phải tham số hóa cho trái treo ngẫu nhiên trên cả 2 cỡ cây `900/1200 mm` (`solvePnP` + `TAG_TO_FRUIT_OFFSET`) |
-| **Vị trí & vai trò thẻ QR** | **6 thẻ xanh dương** — **khả năng cao đặt ở giữa khe `200 mm`** giữa 2 thanh ray như hình sa bàn mẫu; **chỉ định vị cây** | `Camera RPi V1.3 (OV5647 5MP, CSI)` nhìn chéo xuống khe `200 mm` đọc ID cây / phía tiếp cận |
+| **Trái cây & Tag nhận diện** | **5 trái/cây** (đỏ/vàng), đường kính **`Ø80 mm`**, **treo ngẫu nhiên** trên cây `H = 900 / 1200 mm`, mỗi trái treo kèm **`ArUco 15 × 15 mm` (`DICT_4X4_100`, `ID 10–99`)** | Ngàm kẹp mở rộng **`105–115 mm`**; thị giác + IK phải tham số hóa cho trái treo ngẫu nhiên trên cả 2 cỡ cây `900/1200 mm` (`solvePnP` chụp tĩnh `1920×1080` + `TAG_TO_FRUIT_OFFSET`) |
+| **Vị trí & vai trò thẻ ArUco cây** | **6 thẻ `ArUco 75 × 75 mm` (`DICT_4X4_100`, `ID 1–6`, `T1..T6`)** đặt giữa khe `200 mm` giữa 2 thanh ray; **chỉ định vị cây** | `Camera RPi V1.3 (OV5647 5MP, CSI)` thuần `cv2.aruco` nhìn chéo xuống khe `200 mm` đọc ID cây / phía tiếp cận (xác nhận `>= 2` khung) |
 | **Giỏ đựng trái (tại điểm xuất phát)** | **`Thùng đỏ/xanh (600 × 400 mm) + ống trụ Ø250 mm`** canh giữa ray; mép gần thùng cách mép ngoài ray ngoài **`300 mm`**; **cao độ miệng ống tạm lấy theo `Inventor/Sa_Ban_Sample.ipt` = `Z = 400 mm` từ mặt sàn** (`340 mm` trên đỉnh ray) | Mép gần ống `Ø250` cách mép ngoài ray **`375 mm`** (**cách tâm xe `535 mm`**); tâm ống `Ø250` cách mép ngoài ray **`500 mm`** (**cách tâm xe `660 mm`**); cánh tay MK2 v2 gắp từng trái từ `Storage_Bin_3Lane` thả trực tiếp vào miệng ống trụ `Ø250 mm` (`Z = 400 mm`) |
 
 ---
@@ -51,7 +51,7 @@
 |---|---|---|---|
 | **Cao độ Z mặt ray & miệng ống trụ `Ø250 mm`** | `[ĐÃ XÁC NHẬN / TẠM CHỐT THEO INVENTOR]` | **Không có chân nâng ray** (ray đặt bệt sàn `Z_rail_top = 60 mm`); miệng ống `Ø250` tạm chốt theo `Inventor/Sa_Ban_Sample.ipt`: **`Z = 400 mm` từ mặt sàn (`340 mm` trên đỉnh ray)** | Giữ mục in 3D `2.05` ở trạng thái tạm tính; thùng chứa v2 (`Storage_Bin_3Lane.ipt`, `300×167×250 mm`, 3 làn dốc `14°`, không cửa xả) phối hợp tay MK2 v2 (`L1=310, L2=345, L_grip=105`) gập sâu `θ2 = -112°` gắp từng trái giao trực tiếp vào ống `Ø250 mm` |
 | **Cao độ treo trái (`H = 900/1200 mm`), `TAG_TO_FRUIT_OFFSET` & khối lượng trái `Ø80`** | `[TREO NGẪU NHIÊN / CHƯA CHỐT OFFSET]` | Có khả năng gặp cả cây `900 mm` và `1200 mm`, **trái treo ngẫu nhiên** trên tán; khối lượng tạm tính `~60–120 g`; khai báo **`TAG_TO_FRUIT_OFFSET`** dạng tham số cấu hình | Ngàm kẹp chữ C mở rộng cho `Ø80 mm` (`105–115 mm`, lót EVA); thuật toán Vision + Soft Limit phải bao phủ dải cao độ thực tế của cây `900/1200 mm` |
-| **Họ mã `AprilTag` & định dạng chuỗi `QR` định vị cây** | `[CHƯA CHỐT APRILTAG]` | **Họ mã `AprilTag` vẫn chưa chốt** (cấu hình qua config cho `OpenCV 4.10.0 cv2.aruco`); **thẻ `QR` khả năng cao đặt ở giữa khe ray `200 mm`** như sa bàn mẫu, dùng `pyzbar` đọc linh hoạt | Gá **`Camera RPi V1.3 (OV5647 5MP, CSI)` + 20 LED** *(chỉnh nét `10–25 cm`)* đọc QR trong khe `200 mm`; `Logitech C930` (`A1`) chụp tĩnh `1280×720` quét `AprilTag` |
+| **Họ mã `ArUco` định danh cây & trái** | `[ĐÃ CHỐT]` | **`DICT_4X4_100`**: cây **`75×75 mm` (`ID 1–6`, `T1..T6`)** đặt giữa khe ray `200 mm`; trái **`15×15 mm` (`ID 10–99`)** | `Camera RPi V1.3 (OV5647 5MP, CSI)` + 20 LED đọc thuần `cv2.aruco`; `Logitech C930` (`A1`) chụp tĩnh **`1920×1080`** quét mã trái `15×15 mm` |
 
 ---
 
@@ -104,7 +104,7 @@ $$Z_{\text{shoulder}} = 150 + 470 + 5 + 50 = \mathbf{675\text{ mm}}\;(\text{tín
     - Tại **$Z = 1150\text{ mm}$** *(sau bước nhấc Z `+25 mm` lên `1175 mm`, $\Delta Z = 500\text{ mm}$)*: $R_{\text{tip}} = \sqrt{609{,}15^2 - 500^2} + 105 \approx \mathbf{453\text{ mm}}$ *(vượt dư biên tâm trái `350–390 mm` kể cả trên cây `H = 1200 mm`)*.
   - **Soft Limits v2 (đồng bộ `simulate_arm_inventor_v2.py`):** $\theta_{\text{base}} \in [-185^\circ, +185^\circ]$, $\theta_1 \in [-36^\circ, +140^\circ]$, $\theta_2 \in [-115^\circ, +70^\circ]$ (cho phép gập sâu `-112°` xuống lấy/thả trái ở thùng 3 làn), góc khuỷu trong $\in [28^\circ, 155^\circ]$.
 - **Kiểm tra mô-men động học:** Tải đầu kẹp + trái `Ø80` + lực rút móc `~0,35–0,40 kg` và tay PETG `L1=310 / L2=345` rỗng rãnh stadium; cả khớp Vai (`1.04a`) và khớp Khuỷu (`1.04b`) dùng `NEMA 17 + hộp số hành tinh 1:14` (`~4 N·m`), truyền động khuỷu qua `Arm_Elbow_Drive_Crank_75` + `Arm_Elbow_Pushrod_310`, đế xoay truyền qua đai GT2 `1:3` (`20T → 60T`, `2GT-280`) đặt gọn trong lòng trụ trên, lấy mốc gốc bằng **`3× công tắc hành trình KW12-3`** (`NC -> GND`, Homing tuần tự `Khuỷu -> Vai -> Đế xoay`).
-- **Ngàm kẹp trái `Ø80 mm` (`Gripper_Jaw_C_Curved.ipt`):** Mở rộng ôm gọn trái **`Ø80 mm`** gắn **`AprilTag 35×35 mm`** (lót mút EVA), dẫn động đối xứng qua cơ cấu Scotch Yoke (`Gripper_Servo_Horn_1Arm` + `Gripper_Drive_Yoke` + `2× Gripper_Push_Link`) gắn `MG996R`.
+- **Ngàm kẹp trái `Ø80 mm` (`Gripper_Jaw_C_Curved.ipt`):** Mở rộng ôm gọn trái **`Ø80 mm`** gắn **`ArUco 15×15 mm`** (lót mút EVA), dẫn động đối xứng qua cơ cấu Scotch Yoke (`Gripper_Servo_Horn_1Arm` + `Gripper_Drive_Yoke` + `2× Gripper_Push_Link`) gắn `MG996R`.
 
 ### 3.4. Thùng chứa 3 làn v2 (`Storage_Bin_3Lane.ipt`), Gá Camera & Dự toán In 3D PETG (`2.05`)
 - **Thùng chứa v2 & Quy trình gắp từng trái vào ống `Ø250 mm`:**
@@ -112,5 +112,5 @@ $$Z_{\text{shoulder}} = 150 + 470 + 5 + 50 = \mathbf{675\text{ mm}}\;(\text{tín
   - Do thể lệ **CẤM cơ cấu phóng trái**, khi về đích (`MATCH_TIMER_CUTOFF = 230s`, dư `70s` xử lý giao trái), tay MK2 v2 (`L1 = 310, L2 = 345, L_grip = 105 mm`, `1× MG996R` kẹp) gập sâu `θ2 = -112°` lần lượt gắp từng trái từ 3 vòm thùng xoay ra thả trực tiếp vào miệng **ống trụ `Ø250 mm`** (`Z = 400 mm` theo `Sa_Ban_Sample.ipt`).
 - **Vị trí gá Camera v2:**
   - **Camera chính Eye-to-Hand (`Logitech C930e/C930c`):** Gắn xoay dọc Portrait (`90°`) tại `(-115, +155, 620)` (*tọa độ `Z` giữ tạm tính theo Base v2 chờ đồng bộ sau đợt thu nhỏ `merging.iam`*) hướng sang cây `+X`.
-  - **Camera đọc QR (`Camera RPi V1.3 OV5647 5MP` CSI + `20 LED 5V`):** Đã nâng vào hốc đáy khoang mũi trước `Base_Chassis_Front` trong `merging.iam` (cao hơn mặt đỉnh ray `~1,5 mm`, thoáng giằng `30 mm`), nhìn xuống khe `200 mm` giữa 2 thanh ray, khóa phơi sáng qua `picamera2` (`640×480 @ 30fps`) — **đã định vị và setup xong ở ngoài**.
+  - **Camera đọc ArUco cây (`Camera RPi V1.3 OV5647 5MP` CSI + `20 LED 5V`):** Đã nâng vào hốc đáy khoang mũi trước `Base_Chassis_Front` trong `merging.iam` (cao hơn mặt đỉnh ray `~1,5 mm`, thoáng giằng `30 mm`), nhìn xuống khe `200 mm` giữa 2 thanh ray, khóa phơi sáng qua `picamera2` (`640×480 @ 30fps`) — **đã định vị và setup xong ở ngoài**.
 - **Ghi chú cập nhật nhựa PETG (`2.05`) & bạc đạn (`2.03`):** Bản BOM gốc tạm tính `~1,62 kg` (`~47h`, `742.000đ`) trên khung v1 nhỏ hơn (`400 mm` trụ, `L1=250/L2=280`); **sau đợt thu nhỏ CAD Inventor sắp tới** mới chốt STL cuối cùng và bấm lại cân nặng/giờ máy thực tế trên slicer gửi `3Dmeo.vn`. *(Đã chốt đủ `10× 624ZZ` trong `2.03` và `8× O-ring NBR` trong `2.06`.)*

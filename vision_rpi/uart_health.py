@@ -78,9 +78,9 @@ class VisionFlags(IntFlag):
 
     NONE = 0x00
     CAM_MAIN_ERR = 0x01
-    CAM_QR_ERR = 0x02
+    CAM_TREE_ERR = 0x02
     CAM_MAIN_UNSTABLE = 0x04
-    CAM_QR_UNSTABLE = 0x08
+    CAM_TREE_UNSTABLE = 0x08
     STREAM_ACTIVE = 0x10
 
 
@@ -148,7 +148,7 @@ class DriveMode(IntEnum):
 
     STOP = 0
     CRUISE_PID = 1
-    SLOW_QR = 2
+    SLOW_TREE = 2
     TEST_FWD = 3
     TEST_REV = 4
 
@@ -295,11 +295,11 @@ class VisionHealthPayload:
     """Payload 12 bytes cho `0x11 MSG_VISION_HEALTH` (`<BBHHBBBBH`)."""
 
     cam_main_status: int = int(CamStatus.INIT)
-    cam_qr_status: int = int(CamStatus.INIT)
+    cam_tree_status: int = int(CamStatus.INIT)
     cam_main_fps_x10: int = 0
-    cam_qr_fps_x10: int = 0
-    tag_count: int = 0
-    qr_tree_id: int = 0
+    cam_tree_fps_x10: int = 0
+    fruit_aruco_count: int = 0
+    tree_aruco_id: int = 0
     fsm_state: int = int(FsmState.BOOT)
     vision_flags: int = 0
     uptime_s: int = 0
@@ -325,11 +325,11 @@ def pack_vision_health(health: VisionHealthPayload) -> bytes:
     """Đóng gói `VisionHealthPayload` thành 12 bytes `<BBHHBBBBH`."""
     return _VISION_HEALTH_STRUCT.pack(
         _clamp_u8(health.cam_main_status),
-        _clamp_u8(health.cam_qr_status),
+        _clamp_u8(health.cam_tree_status),
         _clamp_u16(health.cam_main_fps_x10),
-        _clamp_u16(health.cam_qr_fps_x10),
-        _clamp_u8(health.tag_count),
-        _clamp_u8(health.qr_tree_id),
+        _clamp_u16(health.cam_tree_fps_x10),
+        _clamp_u8(health.fruit_aruco_count),
+        _clamp_u8(health.tree_aruco_id),
         _clamp_u8(health.fsm_state),
         _clamp_u8(health.vision_flags),
         _clamp_u16(health.uptime_s),
@@ -1002,7 +1002,7 @@ class UartHealthReporter:
         health = self.health_provider()
         sig = (
             int(health.cam_main_status),
-            int(health.cam_qr_status),
+            int(health.cam_tree_status),
             int(health.vision_flags),
         )
         state_changed = self._last_sent_sig is not None and sig != self._last_sent_sig

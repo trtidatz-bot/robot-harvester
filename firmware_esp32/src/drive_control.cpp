@@ -23,7 +23,7 @@ constexpr uint8_t LEDC_CH_L_LPWM = 1;
 constexpr uint8_t LEDC_CH_R_RPWM = 2;
 constexpr uint8_t LEDC_CH_R_LPWM = 3;
 
-constexpr uint16_t DEFAULT_SLOW_QR_MM_S = 150U;
+constexpr uint16_t DEFAULT_SLOW_TREE_MM_S = 150U;
 constexpr float    PID_KP               = 0.00065f;
 constexpr float    PID_KI               = 0.00120f;
 constexpr float    PID_KD               = 0.00004f;
@@ -414,9 +414,9 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched) {
       baseTargetMmS = (s_cmdSpeedMmS != 0) ? static_cast<float>(s_cmdSpeedMmS)
                                            : static_cast<float>(s_cfgCruiseMmS);
       break;
-    case DRIVE_SLOW_QR:
+    case DRIVE_SLOW_TREE:
       baseTargetMmS = (s_cmdSpeedMmS != 0) ? static_cast<float>(s_cmdSpeedMmS)
-                                           : static_cast<float>(DEFAULT_SLOW_QR_MM_S);
+                                           : static_cast<float>(DEFAULT_SLOW_TREE_MM_S);
       break;
     case DRIVE_TEST_FWD: {
       const int16_t mag = (s_cmdSpeedMmS != 0) ? abs(s_cmdSpeedMmS)
@@ -441,7 +441,7 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched) {
   float targetLMmS = baseTargetMmS;
   float targetRMmS = baseTargetMmS;
   const bool useCurveDiff = ((s_cmdFlags & DRIVE_FLAG_USE_IMU_CURVE_DIFF) != 0U);
-  if (inCurve180 && useCurveDiff && (s_mode == DRIVE_CRUISE_PID || s_mode == DRIVE_SLOW_QR)) {
+  if (inCurve180 && useCurveDiff && (s_mode == DRIVE_CRUISE_PID || s_mode == DRIVE_SLOW_TREE)) {
     const float r = s_cfgDiffRatio;
     targetLMmS = baseTargetMmS * ((2.0f * r) / (r + 1.0f));
     targetRMmS = baseTargetMmS * (2.0f / (r + 1.0f));

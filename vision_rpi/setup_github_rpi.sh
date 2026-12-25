@@ -103,7 +103,7 @@ BACKUP_DIR=""
 restore_local_configs() {
   if [[ -n "${BACKUP_DIR}" && -d "${BACKUP_DIR}" ]]; then
     mkdir -p "${TARGET_DIR}/vision_rpi"
-    for fname in calib_c930e.json fruit_lab_config.json; do
+    for fname in calib_c930e.json fruit_lab_config.json aruco_config.json; do
       if [[ -f "${BACKUP_DIR}/${fname}" ]]; then
         cp -a "${BACKUP_DIR}/${fname}" "${TARGET_DIR}/vision_rpi/${fname}"
         echo "  -> Da khoi phuc file local: ${TARGET_DIR}/vision_rpi/${fname}"
@@ -131,7 +131,7 @@ else
   # Sao luu file calib local neu thu muc da ton tai tu ban chep SCP truoc do
   if [[ -d "${TARGET_DIR}/vision_rpi" ]]; then
     BACKUP_DIR="$(mktemp -d)"
-    for fname in calib_c930e.json fruit_lab_config.json; do
+    for fname in calib_c930e.json fruit_lab_config.json aruco_config.json; do
       if [[ -f "${TARGET_DIR}/vision_rpi/${fname}" ]]; then
         cp -a "${TARGET_DIR}/vision_rpi/${fname}" "${BACKUP_DIR}/${fname}"
         echo "  -> Da sao luu tam: ${fname}"

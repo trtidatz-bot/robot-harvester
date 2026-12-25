@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Robot Harvester - Dual ArUco Vision Monitor</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #0b1120;
+      color: #e2e8f0;
+      font-family: system-ui, -apple-system, Segoe UI, sans-serif;
+      min-height: 100vh;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    .topbar, .status-panel, .grid, .panel-grid, .full-panel { width: 100%; max-width: 1280px; }
+    .topbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 10px 14px;
+    }
+    .title { font-size: 1.05rem; font-weight: 700; color: #38bdf8; }
+    .badges { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .badge {
+      font-size: 0.78rem; font-weight: 600; padding: 4px 10px; border-radius: 999px;
+      border: 1px solid #334155; background: #0f172a; color: #cbd5e1;
+    }
+    .badge.ro { background: #1e293b; border-color: #38bdf8; color: #38bdf8; }
+    .badge.ok { background: #052e16; border-color: #22c55e; color: #86efac; }
+    .badge.warn { background: #422006; border-color: #f59e0b; color: #fde68a; }
+    .badge.fail { background: #450a0a; border-color: #ef4444; color: #fca5a5; }
+    .status-panel {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 10px 14px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px; }
+    .card {
+      background: #020617; border: 1px solid #334155; border-radius: 10px; overflow: hidden;
+      display: flex; flex-direction: column;
+    }
+    .card-head {
+      padding: 8px 12px; background: #0f172a; border-bottom: 1px solid #1e293b;
+      display: flex; justify-content: space-between; align-items: center; gap: 8px;
+      font-size: 0.86rem; font-weight: 600;
+    }
+    .card-sub { font-size: 0.76rem; color: #38bdf8; font-weight: 500; }
+    .card img { width: 100%; height: auto; display: block; object-fit: contain; background: #020617; }
+    .panel-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 12px; }
+    .panel {
+      background: #111827; border: 1px solid #1e293b; border-radius: 10px; padding: 12px 14px;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .panel-head {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 8px; border-bottom: 1px solid #1e293b; padding-bottom: 8px;
+      font-size: 0.92rem; font-weight: 700; color: #e2e8f0;
+    }
+    .aruco-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 12px; }
+    .aruco-box {
+      background: #0f172a; border: 1px solid #1e293b; border-radius: 8px; padding: 10px 12px;
+      display: flex; flex-direction: column; gap: 8px;
+    }
+    .aruco-box-title { font-size: 0.84rem; font-weight: 700; color: #7dd3fc; }
+    .form-row { display: grid; grid-template-columns: repeat(3, minmax(95px, 1fr)); gap: 8px; }
+    .form-row-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+    .field { display: flex; flex-direction: column; gap: 4px; font-size: 0.76rem; color: #94a3b8; }
+    .field input, .field select {
+      background: #020617; border: 1px solid #334155; border-radius: 6px; color: #f8fafc;
+      padding: 6px 8px; font-size: 0.86rem; font-weight: 600; width: 100%;
+    }
+    .field input:disabled, .field select:disabled { opacity: 0.5; cursor: not-allowed; }
+    .lock-banner {
+      display: none; background: #450a0a; border: 1px solid #ef4444; color: #fecaca;
+      border-radius: 8px; padding: 8px 10px; font-size: 0.82rem; font-weight: 600;
+    }
+    .lock-banner.active { display: block; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+    .btn {
+      border: 1px solid #334155; background: #1e293b; color: #f8fafc; border-radius: 7px;
+      padding: 7px 12px; font-size: 0.82rem; font-weight: 600; cursor: pointer;
+    }
+    .btn:hover:not(:disabled) { filter: brightness(1.15); }
+    .btn:disabled { opacity: 0.42; cursor: not-allowed; }
+    .btn-primary { background: #0369a1; border-color: #38bdf8; }
+    .btn-go { background: #15803d; border-color: #22c55e; }
+    .btn-warn { background: #b45309; border-color: #f59e0b; }
+    .btn-estop { background: #b91c1c; border-color: #ef4444; color: #fff; }
+    .status-strip { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 0.8rem; color: #cbd5e1; }
+    .ctrl-msg {
+      font-size: 0.8rem; color: #94a3b8; background: #0f172a; border: 1px solid #1e293b;
+      border-radius: 6px; padding: 6px 8px; min-height: 30px;
+    }
+    .ctrl-msg.err { color: #fca5a5; border-color: #7f1d1d; background: #2a0a0a; }
+    .ctrl-msg.ok { color: #86efac; border-color: #14532d; background: #052e16; }
+    .imu-layout { display: flex; flex-wrap: wrap; gap: 12px; align-items: stretch; }
+    #imu-canvas {
+      background: #020617; border: 1px solid #334155; border-radius: 8px;
+      width: 100%; max-width: 360px; height: 250px; display: block;
+    }
+    .sensor-table { flex: 1 1 220px; border-collapse: collapse; font-size: 0.8rem; }
+    .sensor-table td { padding: 5px 6px; border-bottom: 1px solid #1e293b; color: #cbd5e1; }
+    .sensor-table td:first-child { color: #94a3b8; }
+    .sensor-table td:last-child { text-align: right; font-family: Consolas, monospace; font-weight: 600; color: #f8fafc; }
+    .meta { font-size: 0.82rem; color: #94a3b8; text-align: center; line-height: 1.7; }
+    a { color: #38bdf8; text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code { color: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="title">Robot Harvester &mdash; Dual ArUco Vision Monitor</div>
+    <div class="badges">
+      <span class="badge ro">READ-ONLY ON MATCH</span>
+      <span id="b-cam1" class="badge">CAM1: INIT</span>
+      <span id="b-cam2" class="badge">CAM2: INIT</span>
+      <span id="b-uart" class="badge">UART1: WAIT</span>
+      <span id="b-ota" class="badge">ESP32 OTA: WAIT</span>
+      <span id="b-match" class="badge ok">LA16-11: STANDBY</span>
+      <span id="b-estop" class="badge ok">E-STOP: OK</span>
+    </div>
+  </div>
+
+  <div class="status-panel">
+    <div id="summary" style="font-size:0.86rem; color:#cbd5e1; line-height:1.6;">
+      Đang tải trạng thái hệ thống...
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <span>Camera 1 &mdash; ArUco Trái cây</span>
+          <div id="cfg-badge-cam1" class="card-sub">DICT_4X4_100 | 15 mm | ID 10-99</div>
+        </div>
+        <span id="m-cam1" style="color:#94a3b8;">-- fps</span>
+      </div>
+      <img src="/video_feed" alt="Camera 1 Logitech C930e MJPEG">
+    </div>
+    <div class="card">
+      <div class="card-head">
+        <div>
+          <span>Camera 2 &mdash; ArUco Định danh cây</span>
+          <div id="cfg-badge-cam2" class="card-sub">DICT_4X4_100 | 75 mm | ID 1-6</div>
+        </div>
+        <span id="m-cam2" style="color:#94a3b8;">-- fps</span>
+      </div>
+      <img src="/video_feed_tree" alt="Camera 2 OV5647 ArUco Tree MJPEG">
+    </div>
+  </div>
+
+  <div class="panel full-panel">
+    <div class="panel-head">
+      <span>Cấu hình Mã ArUco 2 Camera (Áp dụng ngay, Chỉ mở ở STANDBY)</span>
+      <span id="b-aruco-lock" class="badge ok">HOT-RELOAD READY</span>
+    </div>
+    <div id="aruco-lock-banner" class="lock-banner">
+      TRẬN ĐẤU ĐANG CHẠY (LA16-11) &mdash; ĐÃ KHÓA CHỈNH SỬA ARUCO &amp; ĐIỀU KHIỂN WEB (HTTP 403).
+    </div>
+    <div class="aruco-grid">
+      <div class="aruco-box">
+        <div class="aruco-box-title">Camera 1 &mdash; ArUco Trái cây (Logitech C930e USB)</div>
+        <div class="form-row-4">
+          <label class="field">
+            <span>Họ mã ArUco</span>
+            <select id="c1-dict" data-standby-ctrl="1" data-aruco-input="1"></select>
+          </label>
+          <label class="field">
+            <span>Cạnh đen (mm)</span>
+            <input id="c1-size" type="number" min="5" max="300" step="0.5" value="15" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>ID min</span>
+            <input id="c1-idmin" type="number" min="0" max="999" step="1" value="10" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>ID max</span>
+            <input id="c1-idmax" type="number" min="0" max="999" step="1" value="99" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Corner WinSize</span>
+            <input id="c1-win" type="number" min="2" max="15" step="1" value="3" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Min Perimeter Rate</span>
+            <input id="c1-perim" type="number" min="0.005" max="0.5" step="0.005" value="0.01" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Error Correction</span>
+            <input id="c1-err" type="number" min="0" max="1" step="0.05" value="0.4" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Max Reproj (px)</span>
+            <input id="c1-reproj" type="number" min="0.5" max="25" step="0.5" value="5" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+        </div>
+      </div>
+
+      <div class="aruco-box">
+        <div class="aruco-box-title">Camera 2 &mdash; ArUco Định danh cây (OV5647 CSI)</div>
+        <div class="form-row-4">
+          <label class="field">
+            <span>Họ mã ArUco</span>
+            <select id="c2-dict" data-standby-ctrl="1" data-aruco-input="1"></select>
+          </label>
+          <label class="field">
+            <span>Cạnh đen (mm)</span>
+            <input id="c2-size" type="number" min="5" max="300" step="0.5" value="75" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>ID min</span>
+            <input id="c2-idmin" type="number" min="0" max="999" step="1" value="1" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>ID max</span>
+            <input id="c2-idmax" type="number" min="0" max="999" step="1" value="6" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Khung xác nhận</span>
+            <input id="c2-confirm" type="number" min="1" max="10" step="1" value="2" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Corner WinSize</span>
+            <input id="c2-win" type="number" min="2" max="15" step="1" value="3" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Min Perimeter Rate</span>
+            <input id="c2-perim" type="number" min="0.005" max="0.5" step="0.005" value="0.02" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+          <label class="field">
+            <span>Error Correction</span>
+            <input id="c2-err" type="number" min="0" max="1" step="0.05" value="0.4" data-standby-ctrl="1" data-aruco-input="1">
+          </label>
+        </div>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="saveArucoConfig()">Lưu &amp; Áp dụng 2 Camera</button>
+      <button type="button" class="btn btn-warn" data-standby-ctrl="1" onclick="resetArucoDefaults()">Khôi phục chuẩn PDF</button>
+      <button type="button" class="btn" onclick="loadArucoConfig(true)">Tải lại cấu hình</button>
+    </div>
+    <div id="aruco-msg" class="ctrl-msg">Đang tải cấu hình ArUco từ RPi...</div>
+  </div>
+
+  <div class="panel-grid">
+    <div class="panel">
+      <div class="panel-head">
+        <span>Điều khiển 2 Bánh sau &amp; An toàn (Chỉ mở ở STANDBY)</span>
+        <span id="b-ctrl-lock" class="badge ok">STANDBY UNLOCKED</span>
+      </div>
+      <div id="match-lock-banner" class="lock-banner">
+        TRẬN ĐẤU ĐANG CHẠY (LA16-11) &mdash; ĐÃ KHÓA TOÀN BỘ ĐIỀU KHIỂN WEB (HTTP 403) ĐỂ ĐẢM BẢO TỰ ĐỘNG 100%.
+      </div>
+      <div class="form-row">
+        <label class="field">
+          <span>Vận tốc (mm/s, 0..800)</span>
+          <input id="cfg-speed" type="number" min="0" max="800" step="10" value="250" data-standby-ctrl="1">
+        </label>
+        <label class="field">
+          <span>Max PWM (%, &lt;= 80)</span>
+          <input id="cfg-pwm" type="number" min="0" max="80" step="1" value="80" data-standby-ctrl="1">
+        </label>
+        <label class="field">
+          <span>Tỷ số vi sai cua 180&deg;</span>
+          <input id="cfg-diff" type="number" min="1.000" max="3.000" step="0.005" value="1.520" data-standby-ctrl="1">
+        </label>
+      </div>
+      <div class="btn-row">
+        <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="saveDriveConfig()">Lưu vận tốc</button>
+        <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="sendDriveCmd('forward')">Chạy tiến</button>
+        <button type="button" class="btn btn-warn" data-standby-ctrl="1" onclick="sendDriveCmd('reverse')">Chạy lùi</button>
+        <button type="button" class="btn" data-standby-ctrl="1" onclick="sendDriveCmd('stop')">Dừng bánh</button>
+        <button type="button" class="btn btn-estop" data-standby-ctrl="1" onclick="sendDriveCmd('soft_estop')">E-Stop mềm</button>
+        <button type="button" class="btn" data-standby-ctrl="1" onclick="sendDriveCmd('clear_estop')">Mở khóa E-Stop</button>
+        <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="triggerGithubSync()">Đồng bộ GitHub</button>
+      </div>
+      <div class="status-strip">
+        <span>Nút LA16-11 Start: <b id="ind-la16">STANDBY</b></span> &bull;
+        <span>Trạng thái E-Stop: <b id="ind-estop">NORMAL</b></span> &bull;
+        <span>Cấu hình lưu RPi: <b id="ind-cfg">250 mm/s | 80% | 1.520</b></span> &bull;
+        <span>GitHub: <b id="ind-git">--</b></span>
+      </div>
+      <div id="ctrl-msg" class="ctrl-msg">Sẵn sàng hiệu chỉnh thông số bánh sau ở trạng thái STANDBY.</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <span>Tọa độ 3D Cảm biến MPU6050 &amp; Encoder 2 Bánh</span>
+        <div class="badges">
+          <span id="b-imu" class="badge warn">IMU: WAIT</span>
+          <span id="b-curve" class="badge">THẲNG</span>
+        </div>
+      </div>
+      <div class="imu-layout">
+        <canvas id="imu-canvas" width="360" height="250"></canvas>
+        <table class="sensor-table">
+          <tr><td>Roll / Pitch / Yaw (&deg;)</td><td id="s-rpy">0.0 / 0.0 / 0.0</td></tr>
+          <tr><td>Accel X / Y / Z (g)</td><td id="s-acc">0.000 / 0.000 / 0.000</td></tr>
+          <tr><td>Gyro X / Y / Z (&deg;/s)</td><td id="s-gyr">0.0 / 0.0 / 0.0</td></tr>
+          <tr><td>Encoder Trái (mm/s | mm)</td><td id="s-enc-l">0 | 0</td></tr>
+          <tr><td>Encoder Phải (mm/s | mm)</td><td id="s-enc-r">0 | 0</td></tr>
+          <tr><td>PWM / Mục tiêu</td><td id="s-pwm">0% / 0 mm/s</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="meta">
+    API Monitor &amp; Config:
+    <a href="/api/status" target="_blank">/api/status</a> &bull;
+    <a href="/api/sensors" target="_blank">/api/sensors</a> &bull;
+    <a href="/api/aruco/config" target="_blank">/api/aruco/config</a> &bull;
+    <a href="/api/targets" target="_blank">/api/targets</a> &bull;
+    <a href="/api/aruco" target="_blank">/api/aruco</a> &bull;
+    <a href="/api/tree" target="_blank">/api/tree</a> &bull;
+    <a href="/api/system/git-status" target="_blank">/api/system/git-status</a> &bull;
+    <a href="/api/system/network" target="_blank">/api/system/network</a> &bull;
+    <a href="/snapshot_targets" target="_blank">/snapshot_targets</a> &bull;
+    <a href="/snapshot_aruco" target="_blank">/snapshot_aruco</a> &bull;
+    <a href="/snapshot_aruco?format=jpg" target="_blank">Still 1920x1080 JPG</a> &bull;
+    <a href="/health" target="_blank">/health</a>
+  </div>
+
+  <script>
+    let inputsDirty = false;
+    let arucoInputsDirty = false;
+    let arucoDictsLoaded = false;
+    let imuState = {
+      curRoll: 0, curPitch: 0, curYaw: 0,
+      tgtRoll: 0, tgtPitch: 0, tgtYaw: 0,
+      imuOk: false, inCurve: false
+    };
+
+    ["cfg-speed", "cfg-pwm", "cfg-diff"].forEach(function(id) {
+      const el = document.getElementById(id);
+      if (el) el.addEventListener("input", function() { inputsDirty = true; });
+    });
+    document.querySelectorAll("[data-aruco-input='1']").forEach(function(el) {
+      el.addEventListener("input", function() { arucoInputsDirty = true; });
+      el.addEventListener("change", function() { arucoInputsDirty = true; });
+    });
+
+    function setMsg(id, text, kind) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = "ctrl-msg" + (kind ? " " + kind : "");
+    }
+
+    function clsForStatus(s) {
+      if (s === "OK") return "badge ok";
+      if (s === "UNSTABLE" || s === "INIT") return "badge warn";
+      return "badge fail";
+    }
+
+    function populateDictSelects(dicts) {
+      if (arucoDictsLoaded || !Array.isArray(dicts) || dicts.length === 0) return;
+      ["c1-dict", "c2-dict"].forEach(function(id) {
+        const sel = document.getElementById(id);
+        if (!sel) return;
+        sel.innerHTML = "";
+        dicts.forEach(function(name) {
+          const opt = document.createElement("option");
+          opt.value = name;
+          opt.textContent = name;
+          sel.appendChild(opt);
+        });
+      });
+      arucoDictsLoaded = true;
+    }
+
+    function fillArucoForm(cfg) {
+      const c1 = (cfg && cfg.cam1_fruit) || {};
+      const c2 = (cfg && cfg.cam2_tree) || {};
+      if (c1.dict_name) document.getElementById("c1-dict").value = c1.dict_name;
+      if (c1.marker_size_mm != null) document.getElementById("c1-size").value = c1.marker_size_mm;
+      if (c1.id_min != null) document.getElementById("c1-idmin").value = c1.id_min;
+      if (c1.id_max != null) document.getElementById("c1-idmax").value = c1.id_max;
+      if (c1.corner_win_size != null) document.getElementById("c1-win").value = c1.corner_win_size;
+      if (c1.min_marker_perimeter_rate != null) document.getElementById("c1-perim").value = c1.min_marker_perimeter_rate;
+      if (c1.error_correction_rate != null) document.getElementById("c1-err").value = c1.error_correction_rate;
+      if (c1.max_reproj_error_px != null) document.getElementById("c1-reproj").value = c1.max_reproj_error_px;
+
+      if (c2.dict_name) document.getElementById("c2-dict").value = c2.dict_name;
+      if (c2.marker_size_mm != null) document.getElementById("c2-size").value = c2.marker_size_mm;
+      if (c2.id_min != null) document.getElementById("c2-idmin").value = c2.id_min;
+      if (c2.id_max != null) document.getElementById("c2-idmax").value = c2.id_max;
+      if (c2.confirm_frames != null) document.getElementById("c2-confirm").value = c2.confirm_frames;
+      if (c2.corner_win_size != null) document.getElementById("c2-win").value = c2.corner_win_size;
+      if (c2.min_marker_perimeter_rate != null) document.getElementById("c2-perim").value = c2.min_marker_perimeter_rate;
+      if (c2.error_correction_rate != null) document.getElementById("c2-err").value = c2.error_correction_rate;
+    }
+
+    function updateArucoBadges(cfg) {
+      const c1 = (cfg && cfg.cam1_fruit) || {};
+      const c2 = (cfg && cfg.cam2_tree) || {};
+      if (c1.dict_name) {
+        document.getElementById("cfg-badge-cam1").textContent =
+          c1.dict_name + " | " + c1.marker_size_mm + " mm | ID " + c1.id_min + "-" + c1.id_max;
+      }
+      if (c2.dict_name) {
+        document.getElementById("cfg-badge-cam2").textContent =
+          c2.dict_name + " | " + c2.marker_size_mm + " mm | ID " + c2.id_min + "-" + c2.id_max + " (" + c2.confirm_frames + "f)";
+      }
+    }
+
+    async function loadArucoConfig(force) {
+      try {
+        const res = await fetch("/api/aruco/config", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        populateDictSelects(data.supported_dicts);
+        if (data.config) {
+          updateArucoBadges(data.config);
+          if (force || !arucoInputsDirty) {
+            fillArucoForm(data.config);
+            arucoInputsDirty = false;
+          }
+          if (force) setMsg("aruco-msg", "Đã tải lại cấu hình ArUco hiện hành.", "ok");
+          else if (document.getElementById("aruco-msg").textContent.startsWith("Đang tải")) {
+            setMsg("aruco-msg", "Sẵn sàng chỉnh sửa thông số ArUco 2 camera (tự lưu vào aruco_config.json).", "");
+          }
+        }
+      } catch (e) {
+        setMsg("aruco-msg", "Không đọc được /api/aruco/config: " + e, "err");
+      }
+    }
+
+    async function saveArucoConfig() {
+      const payload = {
+        cam1_fruit: {
+          dict_name: document.getElementById("c1-dict").value,
+          marker_size_mm: Number(document.getElementById("c1-size").value),
+          id_min: Number(document.getElementById("c1-idmin").value),
+          id_max: Number(document.getElementById("c1-idmax").value),
+          corner_win_size: Number(document.getElementById("c1-win").value),
+          min_marker_perimeter_rate: Number(document.getElementById("c1-perim").value),
+          error_correction_rate: Number(document.getElementById("c1-err").value),
+          max_reproj_error_px: Number(document.getElementById("c1-reproj").value)
+        },
+        cam2_tree: {
+          dict_name: document.getElementById("c2-dict").value,
+          marker_size_mm: Number(document.getElementById("c2-size").value),
+          id_min: Number(document.getElementById("c2-idmin").value),
+          id_max: Number(document.getElementById("c2-idmax").value),
+          confirm_frames: Number(document.getElementById("c2-confirm").value),
+          corner_win_size: Number(document.getElementById("c2-win").value),
+          min_marker_perimeter_rate: Number(document.getElementById("c2-perim").value),
+          error_correction_rate: Number(document.getElementById("c2-err").value)
+        }
+      };
+      try {
+        const res = await fetch("/api/aruco/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("aruco-msg", "Lỗi (" + res.status + "): " + (data.error || "Không hợp lệ."), "err");
+          return;
+        }
+        arucoInputsDirty = false;
+        fillArucoForm(data.config);
+        updateArucoBadges(data.config);
+        setMsg("aruco-msg", data.message || "Đã lưu & áp dụng thông số ArUco cho cả 2 camera.", "ok");
+      } catch (e) {
+        setMsg("aruco-msg", "Lỗi lưu cấu hình ArUco: " + e, "err");
+      }
+    }
+
+    async function resetArucoDefaults() {
+      try {
+        const res = await fetch("/api/aruco/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ reset_defaults: true })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("aruco-msg", "Từ chối (" + res.status + "): " + (data.error || "ERR"), "err");
+          return;
+        }
+        arucoInputsDirty = false;
+        fillArucoForm(data.config);
+        updateArucoBadges(data.config);
+        setMsg("aruco-msg", data.message || "Đã khôi phục chuẩn PDF (DICT_4X4_100: Trái 15mm ID 10-99, Cây 75mm ID 1-6).", "ok");
+      } catch (e) {
+        setMsg("aruco-msg", "Lỗi khôi phục chuẩn PDF: " + e, "err");
+      }
+    }
+
+    function applySafetyLock(locked, matchElapsedS, estopLatched) {
+      document.querySelectorAll("[data-standby-ctrl='1']").forEach(function(el) { el.disabled = !!locked; });
+      const banner = document.getElementById("match-lock-banner");
+      const arucoBanner = document.getElementById("aruco-lock-banner");
+      const lockBadge = document.getElementById("b-ctrl-lock");
+      const arucoBadge = document.getElementById("b-aruco-lock");
+      const matchBadge = document.getElementById("b-match");
+      const estopBadge = document.getElementById("b-estop");
+      const indLa16 = document.getElementById("ind-la16");
+      const indEstop = document.getElementById("ind-estop");
+
+      if (locked) {
+        banner.classList.add("active");
+        arucoBanner.classList.add("active");
+        lockBadge.className = "badge fail";
+        lockBadge.textContent = "MATCH LOCKED (403)";
+        arucoBadge.className = "badge fail";
+        arucoBadge.textContent = "LOCKED (403)";
+        matchBadge.className = "badge fail";
+        matchBadge.textContent = "LA16-11: RUN " + (matchElapsedS || 0) + "s";
+        indLa16.textContent = "RUNNING (" + (matchElapsedS || 0) + "s)";
+      } else {
+        banner.classList.remove("active");
+        arucoBanner.classList.remove("active");
+        lockBadge.className = "badge ok";
+        lockBadge.textContent = "STANDBY UNLOCKED";
+        arucoBadge.className = "badge ok";
+        arucoBadge.textContent = "HOT-RELOAD READY";
+        matchBadge.className = "badge ok";
+        matchBadge.textContent = "LA16-11: STANDBY";
+        indLa16.textContent = "STANDBY";
+      }
+
+      if (estopLatched) {
+        estopBadge.className = "badge fail";
+        estopBadge.textContent = "E-STOP: LATCHED";
+        indEstop.textContent = "LATCHED";
+      } else {
+        estopBadge.className = "badge ok";
+        estopBadge.textContent = "E-STOP: OK";
+        indEstop.textContent = "NORMAL";
+      }
+    }
+
+    async function saveDriveConfig() {
+      const speed = Number(document.getElementById("cfg-speed").value);
+      const pwm = Number(document.getElementById("cfg-pwm").value);
+      const diff = Number(document.getElementById("cfg-diff").value);
+      try {
+        const res = await fetch("/api/drive/config", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cruise_speed_mm_s: speed, max_pwm_pct: pwm, diff_ratio: diff })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("ctrl-msg", "Lỗi (" + res.status + "): " + (data.error || "Không lưu được cấu hình."), "err");
+          return;
+        }
+        inputsDirty = false;
+        const cfg = data.drive_config || {};
+        document.getElementById("cfg-speed").value = cfg.cruise_speed_mm_s ?? speed;
+        document.getElementById("cfg-pwm").value = cfg.max_pwm_pct ?? Math.min(80, pwm);
+        document.getElementById("cfg-diff").value = Number(cfg.diff_ratio ?? diff).toFixed(3);
+        setMsg(
+          "ctrl-msg",
+          data.ack ? "Đã lưu & đồng bộ ACK xuống ESP32-S3."
+            : (data.uart_sent ? "Đã lưu & gửi UART1 (chờ ACK ESP32)." : "Đã lưu cấu hình tại RPi (tự đồng bộ khi nối UART1)."),
+          "ok"
+        );
+        pollSensors();
+      } catch (e) {
+        setMsg("ctrl-msg", "Lỗi gửi cấu hình: " + e, "err");
+      }
+    }
+
+    async function sendDriveCmd(action) {
+      const speed = Number(document.getElementById("cfg-speed").value);
+      try {
+        const res = await fetch("/api/drive/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: action, speed_mm_s: speed, use_imu_diff: true })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("ctrl-msg", "Từ chối (" + res.status + "): " + (data.error || action), "err");
+          return;
+        }
+        setMsg(
+          "ctrl-msg",
+          "Lệnh [" + action + "]: " + (data.ack ? "ESP32 ACK OK" : (data.uart_sent ? "Đã gửi UART1" : "UART1 chưa mở")),
+          "ok"
+        );
+        pollSensors();
+      } catch (e) {
+        setMsg("ctrl-msg", "Lỗi gửi lệnh [" + action + "]: " + e, "err");
+      }
+    }
+
+    function wrapAngleDelta(cur, tgt) {
+      let d = (tgt - cur) % 360;
+      if (d > 180) d -= 360;
+      if (d < -180) d += 360;
+      return d;
+    }
+
+    function rotateZYX(v, rDeg, pDeg, yDeg) {
+      const rad = Math.PI / 180;
+      const r = rDeg * rad, p = pDeg * rad, y = yDeg * rad;
+      const cr = Math.cos(r), sr = Math.sin(r), cp = Math.cos(p), sp = Math.sin(p), cy = Math.cos(y), sy = Math.sin(y);
+      const y1 = v[1] * cr - v[2] * sr, z1 = v[1] * sr + v[2] * cr;
+      const x2 = v[0] * cp + z1 * sp, z2 = -v[0] * sp + z1 * cp;
+      return [x2 * cy - y1 * sy, x2 * sy + y1 * cy, z2];
+    }
+
+    function projectIso(pt, cx, cy, scale) {
+      const camYaw = -0.65, camPitch = 0.48;
+      const x1 = pt[0] * Math.cos(camYaw) - pt[1] * Math.sin(camYaw);
+      const y1 = pt[0] * Math.sin(camYaw) + pt[1] * Math.cos(camYaw);
+      const y2 = y1 * Math.cos(camPitch) - pt[2] * Math.sin(camPitch);
+      const z2 = y1 * Math.sin(camPitch) + pt[2] * Math.cos(camPitch);
+      const persp = 4.2 / (4.2 + y2 * 0.35);
+      return [cx + x1 * scale * persp, cy - z2 * scale * persp, y2];
+    }
+
+    function renderImu3D() {
+      const canvas = document.getElementById("imu-canvas");
+      if (canvas && canvas.getContext) {
+        const ctx = canvas.getContext("2d");
+        const w = canvas.width, h = canvas.height;
+        imuState.curRoll += (imuState.tgtRoll - imuState.curRoll) * 0.28;
+        imuState.curPitch += (imuState.tgtPitch - imuState.curPitch) * 0.28;
+        imuState.curYaw += wrapAngleDelta(imuState.curYaw, imuState.tgtYaw) * 0.28;
+        ctx.clearRect(0, 0, w, h);
+        const cx = w * 0.44, cy = h * 0.56, scale = 58;
+
+        ctx.strokeStyle = "#1e293b"; ctx.lineWidth = 1;
+        for (let g = -1.2; g <= 1.21; g += 0.6) {
+          const a = projectIso([g, -1.2, -0.75], cx, cy, scale), b = projectIso([g, 1.2, -0.75], cx, cy, scale);
+          ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+          const c = projectIso([-1.2, g, -0.75], cx, cy, scale), d = projectIso([1.2, g, -0.75], cx, cy, scale);
+          ctx.beginPath(); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
+        }
+        const r = imuState.curRoll, p = imuState.curPitch, y = imuState.curYaw;
+        const bx = 0.72, by = 0.52, bz = 0.24;
+        const corners = [
+          [-bx,-by,-bz],[bx,-by,-bz],[bx,by,-bz],[-bx,by,-bz],
+          [-bx,-by,bz],[bx,-by,bz],[bx,by,bz],[-bx,by,bz]
+        ].map(function(pt) { return projectIso(rotateZYX(pt, r, p, y), cx, cy, scale); });
+        const faces = [
+          { idx: [0,1,2,3], col: "rgba(30,41,59,0.75)" },
+          { idx: [4,5,6,7], col: imuState.imuOk ? "rgba(14,116,144,0.82)" : "rgba(71,85,105,0.65)" },
+          { idx: [0,1,5,4], col: "rgba(15,23,42,0.78)" },
+          { idx: [2,3,7,6], col: "rgba(51,65,85,0.78)" },
+          { idx: [1,2,6,5], col: "rgba(2,132,199,0.72)" },
+          { idx: [3,0,4,7], col: "rgba(30,41,59,0.72)" }
+        ];
+        faces.forEach(function(f) {
+          f.depth = (corners[f.idx[0]][2] + corners[f.idx[1]][2] + corners[f.idx[2]][2] + corners[f.idx[3]][2]) / 4;
+        });
+        faces.sort(function(a, b) { return b.depth - a.depth; });
+        faces.forEach(function(f) {
+          ctx.beginPath();
+          f.idx.forEach(function(vi, i) {
+            if (i === 0) ctx.moveTo(corners[vi][0], corners[vi][1]);
+            else ctx.lineTo(corners[vi][0], corners[vi][1]);
+          });
+          ctx.closePath(); ctx.fillStyle = f.col; ctx.fill();
+          ctx.strokeStyle = "#94a3b8"; ctx.lineWidth = 1.2; ctx.stroke();
+        });
+        const o2 = projectIso([0,0,0], cx, cy, scale);
+        [{ vec:[1.35,0,0], col:"#ef4444", lbl:"X" }, { vec:[0,1.35,0], col:"#22c55e", lbl:"Y" }, { vec:[0,0,1.35], col:"#38bdf8", lbl:"Z" }]
+          .forEach(function(ax) {
+            const tip = projectIso(rotateZYX(ax.vec, r, p, y), cx, cy, scale);
+            ctx.strokeStyle = ax.col; ctx.lineWidth = 2.6;
+            ctx.beginPath(); ctx.moveTo(o2[0], o2[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
+            ctx.fillStyle = ax.col; ctx.font = "bold 12px sans-serif"; ctx.fillText(ax.lbl, tip[0] + 4, tip[1] - 4);
+          });
+        const compX = w - 46, compY = 48, compR = 30;
+        ctx.beginPath(); ctx.arc(compX, compY, compR, 0, Math.PI * 2);
+        ctx.fillStyle = "#0f172a"; ctx.fill(); ctx.strokeStyle = "#334155"; ctx.lineWidth = 1.5; ctx.stroke();
+        const yawRad = (-imuState.curYaw) * Math.PI / 180;
+        ctx.beginPath(); ctx.moveTo(compX, compY);
+        ctx.lineTo(compX + Math.sin(yawRad) * (compR - 6), compY - Math.cos(yawRad) * (compR - 6));
+        ctx.strokeStyle = "#f59e0b"; ctx.lineWidth = 2.5; ctx.stroke();
+        ctx.fillStyle = "#cbd5e1"; ctx.font = "bold 10px monospace"; ctx.textAlign = "center";
+        ctx.fillText("YAW " + imuState.curYaw.toFixed(0) + "deg", compX, compY + compR + 14);
+        ctx.textAlign = "left";
+      }
+      requestAnimationFrame(renderImu3D);
+    }
+
+    async function pollSensors() {
+      if (document.hidden) return;
+      try {
+        const res = await fetch("/api/sensors", { cache: "no-store" });
+        if (!res.ok) return;
+        const s = await res.json();
+        const saf = s.safety || {}, cfg = s.drive_config || {}, imu = s.imu_odom;
+        applySafetyLock(Boolean(saf.match_active), saf.match_elapsed_s || 0, Boolean(saf.estop_latched));
+        const bOta = document.getElementById("b-ota");
+        if (bOta) {
+          const net = s.esp_net || null;
+          if (!net) { bOta.className = "badge"; bOta.textContent = "ESP32 OTA: WAIT"; }
+          else if (net.ota_locked_match) { bOta.className = "badge fail"; bOta.textContent = "ESP32 OTA: LOCKED (MATCH)"; }
+          else if (net.wifi_state_name === "OTA_IN_PROGRESS") { bOta.className = "badge warn"; bOta.textContent = "ESP32 OTA: FLASHING..."; }
+          else if (net.ota_ready && net.ip) {
+            bOta.className = "badge ok";
+            bOta.textContent = "ESP32 OTA: " + net.ip + ":" + (net.ota_port || 3232) + (net.ap_rescue_active ? " AP" : "");
+          } else if (net.wifi_state_name === "CONNECTING") { bOta.className = "badge warn"; bOta.textContent = "ESP32 OTA: WIFI..."; }
+          else { bOta.className = "badge"; bOta.textContent = "ESP32 OTA: WAIT"; }
+        }
+        document.getElementById("ind-cfg").textContent =
+          (cfg.cruise_speed_mm_s ?? 250) + " mm/s | " + (cfg.max_pwm_pct ?? 80) + "% | " + Number(cfg.diff_ratio ?? 1.52).toFixed(3);
+        if (!inputsDirty) {
+          document.getElementById("cfg-speed").value = cfg.cruise_speed_mm_s ?? 250;
+          document.getElementById("cfg-pwm").value = cfg.max_pwm_pct ?? 80;
+          document.getElementById("cfg-diff").value = Number(cfg.diff_ratio ?? 1.52).toFixed(3);
+        }
+        const bImu = document.getElementById("b-imu"), bCurve = document.getElementById("b-curve");
+        if (imu) {
+          imuState.tgtRoll = Number(imu.roll_deg || 0);
+          imuState.tgtPitch = Number(imu.pitch_deg || 0);
+          imuState.tgtYaw = Number(imu.yaw_deg || 0);
+          imuState.imuOk = Boolean(imu.imu_ok);
+          imuState.inCurve = Boolean(imu.in_curve_180);
+          bImu.className = imu.imu_ok ? "badge ok" : "badge fail";
+          bImu.textContent = imu.imu_ok ? "IMU: OK" : "IMU: ERR";
+          bCurve.className = imu.in_curve_180 ? "badge warn" : "badge";
+          bCurve.textContent = imu.in_curve_180 ? "CUA 180" : "THẲNG";
+          document.getElementById("s-rpy").textContent =
+            Number(imu.roll_deg).toFixed(1) + " / " + Number(imu.pitch_deg).toFixed(1) + " / " + Number(imu.yaw_deg).toFixed(1);
+          document.getElementById("s-acc").textContent =
+            Number(imu.ax_g).toFixed(3) + " / " + Number(imu.ay_g).toFixed(3) + " / " + Number(imu.az_g).toFixed(3);
+          document.getElementById("s-gyr").textContent =
+            Number(imu.gx_dps).toFixed(1) + " / " + Number(imu.gy_dps).toFixed(1) + " / " + Number(imu.gz_dps).toFixed(1);
+          document.getElementById("s-enc-l").textContent = (imu.left_vel_mm_s ?? 0) + " | " + (imu.left_dist_mm ?? 0);
+          document.getElementById("s-enc-r").textContent = (imu.right_vel_mm_s ?? 0) + " | " + (imu.right_dist_mm ?? 0);
+          document.getElementById("s-pwm").textContent = (imu.pwm_pct ?? 0) + "% / " + (imu.target_speed_mm_s ?? 0) + " mm/s";
+        } else {
+          imuState.imuOk = false; bImu.className = "badge warn"; bImu.textContent = "IMU: WAIT";
+        }
+      } catch (_e) {}
+    }
+
+    async function pollStatus() {
+      try {
+        const res = await fetch("/api/status", { cache: "no-store" });
+        if (!res.ok) return;
+        const d = await res.json();
+        const c1 = d.cam_main || {}, c2 = d.cam_tree || {}, u = d.uart || {};
+        const fq = d.frame_quality || c1.frame_quality || {};
+        const b1 = document.getElementById("b-cam1"), b2 = document.getElementById("b-cam2"), bu = document.getElementById("b-uart");
+        b1.className = clsForStatus(c1.status); b1.textContent = "CAM1: " + (c1.status || "INIT");
+        b2.className = clsForStatus(c2.status); b2.textContent = "CAM2: " + (c2.status || "INIT");
+        if (u.esp32_connected) { bu.className = "badge ok"; bu.textContent = "UART1: ESP32 OK"; }
+        else if (u.port_open) { bu.className = "badge warn"; bu.textContent = "UART1: WAIT ESP32"; }
+        else { bu.className = "badge fail"; bu.textContent = "UART1: OFFLINE"; }
+        document.getElementById("m-cam1").textContent =
+          (c1.fps ?? 0).toFixed(1) + " fps | ArUco: " + (c1.aruco_count ?? 0) +
+          " | Targets: " + (d.targets_count ?? c1.targets_count ?? 0);
+        document.getElementById("m-cam2").textContent =
+          (c2.fps ?? 0).toFixed(1) + " fps | Luma: " +
+          (c2.mean_luma != null ? Number(c2.mean_luma).toFixed(0) : "--") +
+          " | Tree ID: " + (c2.tree_id || "--");
+        if (d.aruco_config) updateArucoBadges(d.aruco_config);
+        document.getElementById("summary").innerHTML =
+          "Uptime: <b>" + (d.uptime_s ?? 0) + "s</b> &bull; " +
+          "UART TX/RX: <b>" + (u.tx_count ?? 0) + "/" + (u.rx_count ?? 0) + "</b> &bull; " +
+          "Tree ArUco: <code>" + (c2.last_text || "--") + "</code><br>" +
+          "Targets: <b>" + (d.targets_count ?? 0) + "</b> (Fused: <b>" + (d.fused_count ?? 0) +
+          "</b>, FruitOnly: <b>" + (d.fruit_only_count ?? 0) + "</b>) &bull; " +
+          "Quality: <b>" + (fq.status || "--") + "</b> (Sharp: " +
+          (fq.laplacian_var != null ? Number(fq.laplacian_var).toFixed(0) : "--") + ")";
+      } catch (_e) {}
+    }
+
+    async function pollGitStatus() {
+      const el = document.getElementById("ind-git");
+      if (!el) return;
+      try {
+        const res = await fetch("/api/system/git-status", { cache: "no-store" });
+        if (!res.ok) return;
+        const g = await res.json();
+        el.textContent = g.is_git_repo ? ((g.branch || "main") + "@" + (g.commit_short || "?")) : "Chưa gắn Git";
+      } catch (_e) {}
+    }
+
+    async function triggerGithubSync() {
+      setMsg("ctrl-msg", "Đang đồng bộ code từ GitHub...", "");
+      try {
+        const res = await fetch("/api/system/git-sync", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: "{}"
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("ctrl-msg", "Đồng bộ bị từ chối (" + res.status + "): " + (data.error || data.message || "ERR"), "err");
+          return;
+        }
+        setMsg("ctrl-msg", data.message || (data.updated ? "Đã cập nhật code từ GitHub." : "Code đã mới nhất."), "ok");
+        pollGitStatus();
+      } catch (e) {
+        setMsg("ctrl-msg", "Lỗi đồng bộ GitHub: " + e, "err");
+      }
+    }
+
+    loadArucoConfig(false);
+    pollStatus();
+    pollSensors();
+    pollGitStatus();
+    requestAnimationFrame(renderImu3D);
+    setInterval(pollStatus, 1000);
+    setInterval(pollSensors, 200);
+    setInterval(pollGitStatus, 15000);
+  </script>
+</body>
+</html>
