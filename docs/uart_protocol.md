@@ -64,14 +64,17 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `0x10` | `MSG_HEARTBEAT` | Hai chiều | `0..4B` | Gói giữ nhịp dự phòng (rỗng hoặc `uptime_s`) |
 | `0x11` | `MSG_VISION_HEALTH` | RPi → ESP32 | **`12B`** (`<BBHHBBBBH`) | Trạng thái 2 camera, FPS, số ArUco trái, ID ArUco cây, FSM state |
 | `0x21` | `MSG_ESP_TELEMETRY` | ESP32 → RPi | **`10B`** (`<BHBhhh`) | Trạng thái trận đấu `230s`, mã lỗi HW, góc ước lượng 3 khớp cánh tay |
-| `0x22` | `MSG_IMU_ODOM` | ESP32 → RPi (`5 Hz`) | **`34B`** (`<hhhhhhhhhhhiiHBB`) | Góc Euler MPU6050, Accel/Gyro, vận tốc & quãng đường 2 bánh, cờ E-Stop |
+| `0x22` | `MSG_IMU_ODOM` | ESP32 → RPi (`5 Hz`) | **`34B`** (`<hhhhhhhhhhhiiHBB`) | Góc Euler MPU6050, Accel/Gyro, vận tốc & quãng đường 2 bánh, cờ E-Stop / settled |
 | `0x23` | `MSG_NET_STATUS` | ESP32 → RPi (`0.5 Hz` / on-change) | **`10B`** (`<BB4sbbH`) | Trạng thái Wi-Fi, IPv4, RSSI, cờ sẵn sàng/khóa `ArduinoOTA` |
-| `0x30` | `CMD_DRIVE` | RPi → ESP32 | **`6B`** (`<hHBB`) | Đặt vận tốc mục tiêu / giới hạn quãng đường / mode / vi sai IMU |
-| `0x31` | `CMD_STOP` | RPi → ESP32 | **`2B`** (`<BB`) | Phanh dừng / Soft E-Stop / Clear E-Stop |
+| `0x24` | `MSG_STEP_DONE` | ESP32 → RPi (on-event) | **`16B`** (`<ihhhhHBB`) | Chốt bước nhích Motion-Stereo: `ΔY` (`0.1 mm`), `ΔL−ΔR`, `Δyaw` (`0.01°` zero-bias), `Δpitch`/`Δroll` (`0.1°`) |
+| `0x25` | `MSG_ARM_DONE` | ESP32 → RPi (on-event) | **`12B`** (`<BBhhhHBB`) | Sự kiện kết thúc/ngắt lệnh cánh tay (`0x40/0x41/0x43/0x44`), kèm góc cuối, thời lượng & cờ trạng thái |
+| `0x30` | `CMD_DRIVE` | RPi → ESP32 | **`6B`** (`<hHBB`) | Đặt vận tốc mục tiêu / giới hạn quãng đường / mode (`DRIVE_STEP_DIST=5`) / cờ vi sai & giữ hướng |
+| `0x31` | `CMD_STOP` | RPi → ESP32 | **`2B`** (`<BB`) | Phanh dừng / Soft E-Stop / Clear E-Stop / `STOP_ARM_ONLY` |
 | `0x32` | `CMD_SET_SPEED_CFG` | RPi → ESP32 | **`6B`** (`<HBBH`) | Cấu hình vận tốc chuẩn từ Web (`mm/s`), `max_pwm <= 80%`, `diff_ratio` |
 | `0x40` | `CMD_ARM_MOVE` | RPi → ESP32 | **`8B`** (`<hhhH`) | Gửi góc mục tiêu `(theta_base, theta_sh, theta_el)` kèm Soft Limit |
-| `0x41` | `CMD_GRIPPER` | RPi → ESP32 | **`2B`** (`<BB`) | Đóng/mở `MG996R` ngàm kẹp (hỗ trợ tự nhấc trục Z `+25 mm` tháo móc) |
-| `0x43` | `CMD_ARM_HOME` | RPi → ESP32 | **`1B`** (`<B`) | Chạy chu trình Homing `3× KW12-3` (`Khuỷu -> Vai -> Đế`) & gập tay `SAFE_FOLD` |
+| `0x41` | `CMD_GRIPPER` | RPi → ESP32 | **`2B`** (`<BB`) | Đóng/mở `MG996R` ngàm kẹp (Ramp `3°/20ms`, hỗ trợ `GRIP_CLOSE_SOFT_RELAX` & nhấc Z `+25 mm`) |
+| `0x43` | `CMD_ARM_HOME` | RPi → ESP32 | **`1B`** (`<B`) | Chạy chu trình Homing `3× KW12-3` (`Khuỷu -> Vai -> Đế`) & gập tay `SAFE_FOLD (-90°, 100°, -40°)` |
+| `0x44` | `CMD_ARM_LINEAR` | RPi → ESP32 | **`8B`** (`<hhHBB`) | Di chuyển tuyến tính `(ΔR, ΔZ)` khóa cứng `Base` (Pre-Check nguyên tử `<= 32` điểm) |
 
 ### 4.1. Chi tiết `0x11 MSG_VISION_HEALTH` (`12 bytes`, struct `<BBHHBBBBH`)
 
@@ -114,7 +117,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `18..21` | `left_vel_mm_s`, `right_vel_mm_s` | `2× int16` | Vận tốc đo từ 2 encoder `PCNT` (`mm/s`) |
 | `22..29` | `left_dist_mm`, `right_dist_mm` | `2× int32` | Quãng đường tích lũy 2 bánh (`mm`) |
 | `30..31` | `target_speed_mm_s` | `uint16` | Vận tốc đặt hiện hành (`mm/s`) |
-| `32` | `flags` | `uint8` | `bit0=IMU_OK (0x01)`, `bit1=IN_CURVE_180 (0x02)`, `bit2=ESTOP_LATCHED (0x04)`, `bit3=DRIVE_ACTIVE (0x08)` |
+| `32` | `flags` | `uint8` | `bit0=IMU_OK (0x01)`, `bit1=IN_CURVE_180 (0x02)`, `bit2=ESTOP_LATCHED (0x04)`, `bit3=DRIVE_ACTIVE (0x08)`, `bit4=DRIVE_SETTLED (0x10)`, `bit5=SLIP_SKEW_WARN (0x20)`, `bit6=ARM_BUSY (0x40)`, `bit7=ARM_HOMED (0x80)` *(đẩy ngay on-change khi `ARM_BUSY` chuyển `1 → 0`)* |
 | `33` | `pwm_pct` | `uint8` | Đỉnh `%PWM` thực xuất ra IBT-2 (`0..80`, khóa cứng `<= 80%`) |
 
 ### 4.4. Chi tiết `0x23 MSG_NET_STATUS` (`10 bytes`, struct `<BB4sbbH`)
@@ -128,19 +131,52 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `7` | `wifi_profile_idx` | `int8` | Chỉ số profile Wi-Fi đang nối (`0..N`, `-1` nếu chưa nối/AP) |
 | `8..9` | `ota_port` | `uint16` | Cổng TCP lắng nghe `ArduinoOTA` (mặc định `3232`) |
 
-### 4.5. Chi tiết các gói Lệnh điều khiển (`0x30..0x43`, tự khóa lệnh tay từ Web khi `match_active == 1`)
+### 4.4A. Chi tiết `0x24 MSG_STEP_DONE` (`16 bytes`, struct `<ihhhhHBB`)
+
+Đẩy tức thời ngay khi hoàn tất pha `SETTLING` của lệnh `CMD_DRIVE(mode = 5 DRIVE_STEP_DIST)` phục vụ **Motion-Stereo 3D dọc ray** (`-150 → 0 → +150 mm`, chỉ nhích tiến `+ΔY`).
+
+| Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
+|---:|---|---|---|
+| `0..3` | `delta_y_mm_x10` | `int32` | Quãng đường tiến thực tế trung bình 2 bánh (`0.1 mm`, VD: `1502` = `150.2 mm`) |
+| `4..5` | `delta_lr_diff_mm_x10` | `int16` | Chênh lệch quãng đường `ΔL − ΔR` (`0.1 mm`, phát hiện trượt/lệch ngang) |
+| `6..7` | `delta_yaw_deg_x100` | `int16` | Tích phân gyro Z trong đúng cửa sổ nhích sau zero-bias tại chỗ `150 ms`, tắt deadband `0.4 dps` (`0.01°`) |
+| `8..9` | `delta_pitch_deg_x10` | `int16` | Biến thiên góc pitch trong cửa sổ nhích (`0.1°`) |
+| `10..11` | `delta_roll_deg_x10` | `int16` | Biến thiên góc roll trong cửa sổ nhích (`0.1°`) |
+| `12..13` | `settle_ms` | `uint16` | Thời gian chờ ổn định rung sau khi dừng (ms) |
+| `14` | `cmd_seq` | `uint8` | Số `SEQ` của gói `CMD_DRIVE(DRIVE_STEP_DIST)` tương ứng |
+| `15` | `status_flags` | `uint8` | Bitmask trạng thái:<br>• `bit0 (0x01)`: `SETTLED` (đã dừng ổn định)<br>• `bit1 (0x02)`: `SLIP_SKEW_WARN` (`|ΔL − ΔR| > 4.0 mm`)<br>• `bit2 (0x04)`: `GYRO_BIAS_OK` (zero-bias tại chỗ hợp lệ)<br>• `bit3 (0x08)`: `TIMEOUT_STOP` (hết thời gian chờ settle/di chuyển) |
+
+> **Quy ước dấu `delta_yaw_deg` (SSOT Right-Handed Z-up):** `+yaw` = quay ngược chiều kim đồng hồ **CCW** (rẽ trái `-X`), `-yaw` = quay cùng chiều kim đồng hồ **CW** (rẽ phải `+X`). Hằng `IMU_YAW_SIGN = +1.0f` trong `firmware_esp32/src/imu_mpu6050.cpp` khớp trực tiếp với `_rot_zyx()` trong `vision_rpi/fruit_scan_pipeline.py` (đổi thành `-1.0f` nếu lắp úp mạch MPU6050).
+
+### 4.4B. Chi tiết `0x25 MSG_ARM_DONE` (`12 bytes`, struct `<BBhhhHBB`)
+
+Phát tức thời từ ESP32 → RPi mỗi khi kết thúc (hoặc bị ngắt) một lệnh cánh tay/kẹp (`0x40`, `0x41`, `0x43`, `0x44`). Với `CMD_ARM_HOME(HOME_ALL_AND_FOLD)` chỉ phát sau khi hoàn tất cả pha `HomingStage::FOLDING` về `SAFE_FOLD (-90°, 100°, -40°)`.
+
+| Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
+|---:|---|---|---|
+| `0` | `cmd_seq` | `uint8` | Số `SEQ` của gói lệnh tương ứng |
+| `1` | `cmd_type` | `uint8` | `0x40=CMD_ARM_MOVE`, `0x41=CMD_GRIPPER`, `0x43=CMD_ARM_HOME`, `0x44=CMD_ARM_LINEAR` |
+| `2..3` | `arm_base_deg_x10` | `int16` | Góc Đế xoay cuối cùng (`độ × 10`) |
+| `4..5` | `arm_sh_deg_x10` | `int16` | Góc Vai cuối cùng (`độ × 10`) |
+| `6..7` | `arm_el_deg_x10` | `int16` | Góc Khuỷu cuối cùng (`độ × 10`) |
+| `8..9` | `duration_ms` | `uint16` | Thời lượng thực thi lệnh (ms, bão hòa `65535`) |
+| `10` | `status_flags` | `uint8` | Bitmask:<br>• `bit0 (0x01)`: `OK`<br>• `bit1 (0x02)`: `HOMED`<br>• `bit2 (0x04)`: `LIMIT_HIT`<br>• `bit3 (0x08)`: `TIMEOUT`<br>• `bit4 (0x10)`: `ABORTED`<br>• `bit5 (0x20)`: `GRIP_RELAXED` |
+| `11` | `grip_angle_deg` | `uint8` | Góc servo `MG996R` hiện hành (`0..180°`) |
+
+### 4.5. Chi tiết các gói Lệnh điều khiển (`0x30..0x44`, tự khóa lệnh tay từ Web khi `match_active == 1`)
 
 | Gói | Struct | Payload | Chi tiết các trường |
 |---|---|---|---|
-| `0x30 CMD_DRIVE` | `<hHBB` | **`6B`** | `speed_mm_s` (`int16`), `max_dist_mm` (`uint16`, `0`=chạy liên tục), `mode` (`0=STOP, 1=CRUISE_PID, 2=SLOW_TREE, 3=TEST_FWD, 4=TEST_REV`), `flags` (`bit0=use_imu_curve_diff`) |
-| `0x31 CMD_STOP` | `<BB` | **`2B`** | `reason` (`0=NORMAL_BRAKE`, `1=SOFT_ESTOP`, `2=CLEAR_ESTOP`), `reserved` |
+| `0x30 CMD_DRIVE` | `<hHBB` | **`6B`** | `speed_mm_s` (`int16`), `max_dist_mm` (`uint16`, `0`=chạy liên tục; `DRIVE_STEP_DIST` bắt buộc `> 0`), `mode` (`0=STOP, 1=CRUISE_PID, 2=SLOW_TREE, 3=TEST_FWD, 4=TEST_REV, 5=DRIVE_STEP_DIST`), `flags` (`bit0=use_imu_curve_diff`, `bit1=HEADING_HOLD (0x02)`) |
+| `0x31 CMD_STOP` | `<BB` | **`2B`** | `reason` (`0=NORMAL_BRAKE`, `1=SOFT_ESTOP`, `2=CLEAR_ESTOP`, `3=STOP_ARM_ONLY` — hủy quỹ đạo tay/linear/homing, **GIỮ `PIN_STEP_EN=LOW`** giữ phanh tĩnh chống sập tay, không mở kẹp, không chốt `ESTOP_LATCHED`, không dừng xe), `reserved` |
 | `0x32 CMD_SET_SPEED_CFG` | `<HBBH` | **`6B`** | `cruise_speed_mm_s` (`uint16`, `0..800`), `max_pwm_pct` (`uint8`, clamp `<= 80`), `reserved` (`uint8`), `diff_ratio_x1000` (`uint16`, mặc định `1520`) |
 | `0x40 CMD_ARM_MOVE` | `<hhhH` | **`8B`** | `base_deg_x10`, `sh_deg_x10`, `el_deg_x10` (`3× int16`), `speed_pct` (`uint16`) |
-| `0x41 CMD_GRIPPER` | `<BB` | **`2B`** | `action` (`0=OPEN`, `1=CLOSE`, `2=CLOSE_AND_LIFT_25MM`), `angle_deg` (`0..180`) |
+| `0x41 CMD_GRIPPER` | `<BB` | **`2B`** | `action` (`0=OPEN`, `1=CLOSE`, `2=CLOSE_AND_LIFT_25MM`, `3=GRIP_CLOSE_SOFT_RELAX` — Servo Ramp `3°/20ms` → giữ nén `250ms` → nhả `5°` → cắt PWM `duty=0` coast sau `10s`; bật bảo vệ `10s coast` cho cả `1/2/3`), `angle_deg` (`0..180`, `0`=dùng mặc định) |
 | `0x43 CMD_ARM_HOME` | `<B` | **`1B`** | `action` (`0=HOME_ALL_AND_FOLD`, `1=HOME_BASE_ONLY`, `2=HOME_SHLD_ONLY`, `3=HOME_ELBW_ONLY`, `4=FOLD_ONLY`) |
+| `0x44 CMD_ARM_LINEAR` | `<hhHBB` | **`8B`** | `delta_r_mm_x10` (`int16`), `delta_z_mm_x10` (`int16`), `speed_mm_s` (`uint16`, `20..250`, `0→80`), `step_mm` (`uint8`, `2..20`, `0→4`), `flags` (`uint8`, `0=STRICT_PRECHECK`). Khóa cứng `Base`, tối đa `32` waypoint tĩnh, Pre-Check nguyên tử toàn bộ `R_w >= 15 mm`, `36 <= d_w <= 609.15 mm`, chống đảo nhánh & nhảy góc `> 12°/đoạn`. |
 
 ---
 
 ## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://rpi-harvester.local:5000/`)
 
-Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `ArUco` trái (`ID 10–99`), `tree_aruco_id` (cây `ArUco 75×75 mm`, `ID 1–6`), cấu hình động ArUco (`GET`/`POST /api/aruco/config`, khóa `HTTP 403` khi `match_active == 1`), mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors`, `/api/aruco`, `/api/tree`, `/api/aruco/config`, `/api/system/network`) và Serial debug của ESP32-S3.
+Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `ArUco` trái (`ID 10–99`), `tree_aruco_id` (cây `ArUco 75×75 mm`, `ID 1–6`), cấu hình động ArUco (`GET`/`POST /api/aruco/config`, khóa `HTTP 403` khi `match_active == 1`), **cấu hình độ cao/góc đặt camera & kiểm thử quét trái 3D** (`GET`/`POST /api/camera/pose`, `GET /api/scan/latest`, `POST /api/scan/trigger`, khóa `HTTP 403` khi `match_active == 1`), mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors`, `/api/aruco`, `/api/tree`, `/api/aruco/config`, `/api/camera/pose`, `/api/scan/latest`, `/api/system/network`) và Serial debug của ESP32-S3.

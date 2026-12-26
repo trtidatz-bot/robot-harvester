@@ -1,37 +1,46 @@
-# Thị giác máy thuần ArUco & Web Dashboard (`vision_rpi`)
+# Thị giác máy thuần ArUco, Pipeline Quét Trái 3D & Web Dashboard (`vision_rpi`)
 
-Mã nguồn Python (thuần `cv2.aruco`, `picamera2`, `pyserial`, HTTP Dashboard) chạy trên **Raspberry Pi 4 Model B (4GB RAM)** (`rpi-harvester.local`, user `admin`, Raspberry Pi OS Lite 64-bit Debian 13 Trixie, `zram` 2GB, `journald` 32M; **đã bỏ hoàn toàn OverlayFS, QR, AprilTag và `pyzbar`**).
+Mã nguồn Python (thuần `cv2.aruco`, `onnxruntime`, `picamera2`, `pyserial`, HTTP Dashboard) chạy trên **Raspberry Pi 4 Model B (4GB RAM)** (`rpi-harvester.local`, user `admin`, Raspberry Pi OS Lite 64-bit Debian 13 Trixie, Python 3.13.5 aarch64, `zram` 2GB, `journald` 32M; **đã bỏ hoàn toàn OverlayFS, QR, AprilTag và `pyzbar`**).
 
-## Hệ 2 Camera Thuần ArUco (Mặc định chuẩn PDF `DICT_4X4_100`)
-- **Camera 1 (`Logitech C930e/C930c` USB UVC):** `aruco_detector.py`, preview MJPEG `640×480 @ 30fps` (`/video_feed`) & chụp tĩnh `1920×1080` (`/snapshot_aruco`). Mặc định PDF: **`DICT_4X4_100`**, cạnh **`15×15 mm`**, lọc **`ID 10–99`**, `CORNER_REFINE_SUBPIX` (`winSize=3`, `minMarkerPerimeterRate=0.01`, `errorCorrectionRate=0.4`, `max_reproj_error_px=5.0`).
-- **Camera 2 (`RPi V1.3 OV5647 5MP` CSI-2):** `tree_aruco_camera.py`, `picamera2` `640×480 @ 30fps` (`/video_feed_tree`, API `/api/tree`; hỗ trợ `--tree-source` USB khi test PC). Mặc định PDF: **`DICT_4X4_100`**, cạnh **`75×75 mm`**, lọc **`ID 1–6` (`T1..T6`)**, xác nhận `>= 2` khung liên tiếp.
-- **Chỉnh sửa thông số ArUco trực tiếp trên Dashboard:** Panel **Cấu hình Mã ArUco 2 Camera** trên `http://rpi-harvester.local:5000/` (`GET`/`POST /api/aruco/config`) hỗ trợ đổi họ mã (`SUPPORTED_ARUCO_DICTS`), kích thước cạnh mm, dải `ID min..max`, `Corner WinSize`, `Min Perimeter Rate`, `Error Correction`, `Max Reproj` (Cam 1) và `Khung xác nhận` (Cam 2), áp dụng **hot-reload ngay lập tức không cần restart**, lưu cục bộ vào `vision_rpi/aruco_config.json` (`.gitignore`), nút **Khôi phục chuẩn PDF**, và **tự khóa cứng `HTTP 403` khi `match_active == 1`**.
+## Hệ 2 Camera Thuần ArUco & Pipeline Quét Trái 30–40 mm (Ý tưởng 1 v2)
+- **Camera 1 (`Logitech C930e/C930c` USB UVC):**
+  - Preview MJPEG `640×480 @ 30fps` (`/video_feed`) và chụp tĩnh **`1920×1080`** (`/snapshot_aruco`, khóa `focus=30`, đã hiệu chuẩn thật vào `calib_c930e.json`: **`9/9` ô, `RMS = 0.2452 px`, `fx = 1161.88, fy = 1165.75, fx/fy = 0.9967`**).
+  - **Chốt `portrait_rotation = "90_cw"` (`1080×1920`):** Nhìn thẳng vào mặt ống kính thấy chữ `logitech` ở TRÊN, `HD 1080p` ở DƯỚI, chân kẹp bên PHẢI; VFOV `~82°`, đặt `Z_cam = 425.0 mm` (chỉnh động `[150, 850] mm` trên Dashboard), `pitch = +18.0°` phủ trọn cây thông `H = 900/1200 mm`.
+  - ArUco mặc định PDF: **`DICT_4X4_100`**, cạnh **`15×15 mm`**, lọc **`ID 10–99`**, `CORNER_REFINE_SUBPIX` (`winSize=3`, `minMarkerPerimeterRate=0.01`, `errorCorrectionRate=0.4`, `max_reproj_error_px=5.0`).
+  - **Pipeline quét trái mẫu `30–40 mm` (`fruit_scan_pipeline.py`):** **YOLO Smart 2-Crop `640×640` (`onnxruntime-1.32.0` FP32, `intra_op_num_threads=4`, Ultralytics letterbox `114` + unpad, 3 lớp `0=pumpkin, 1=persimmon, 2=mango`, đường kính theo `FRUIT_CLASS_SPECS`)** + **Smart Burst** (Frame 1 YOLO 2-Crop, Frame 2 OpenCV ROI tracking `< 15 ms`) + **Pipelining nền** song song bước nhích ESP32 + **3-Point Forward-Only Motion-Stereo** (`-425 → -275 → -125 mm`, `TREE_STOP_FINAL_OFFSET_MM = -125.0 mm` đưa `ARM_ORIGIN (+125 mm)` ngang tâm cây) + IMU zero-bias (`0x24 MSG_STEP_DONE`) + Hungarian/Tree-Cylinder gate + xếp hạng **`DƯỚI → TRÊN, NGOÀI → TRONG`**.
+- **Camera 2 (`RPi V1.3 OV5647 5MP` CSI-2):** `tree_aruco_camera.py`, `picamera2` `640×480 @ 30fps` (`/video_feed_tree`, API `/api/tree`; hỗ trợ `--tree-source` USB khi test PC, hỗ trợ `set_low_power_mode(True, hz=1.0)` khi đang hái giữ `CamStatus.OK`). Mặc định PDF: **`DICT_4X4_100`**, cạnh **`75×75 mm`**, lọc **`ID 1–6` (`T1..T6`)**, xác nhận `>= 2` khung liên tiếp.
+- **Chỉnh sửa động trên Web Dashboard (`http://rpi-harvester.local:5000/`):**
+  - ArUco 2 camera: `GET`/`POST /api/aruco/config` → `vision_rpi/aruco_config.json` (`.gitignore`, hot-reload không restart).
+  - Độ cao/góc đặt camera & kiểm thử quét 3D: `GET`/`POST /api/camera/pose` → `vision_rpi/camera_pose_config.json` (`.gitignore`, hot-reload), `GET /api/scan/latest`, `POST /api/scan/trigger`.
+  - FSM & Dataset (lưu RAM `/tmp/robot_dataset`, không ghi mòn thẻ SD): `GET /api/fsm/status`, `POST /api/arm/home`, `POST /api/dataset/capture`, `GET /api/dataset/download.zip`.
+  - **Tất cả endpoint `POST` tự khóa cứng `HTTP 403` khi `match_active == 1`.**
 
 ## Cấu trúc module
-- `vision_config.py`: Tham số cấu hình tập trung (`DICT_4X4_100` chuẩn PDF, `SUPPORTED_ARUCO_DICTS`, `load_aruco_config`/`save_aruco_config`/`validate_aruco_config`, nội tham số `K, dist`, Eye-to-Hand & IK MK2 v2).
-- `aruco_detector.py`: Giải mã thuần `cv2.aruco` cho Camera 1 + `SOLVEPNP_IPPE_SQUARE` + `update_config()` thread-safe.
-- `tree_aruco_camera.py`: Luồng `TreeArucoCameraWorker` thuần `cv2.aruco` cho Camera 2 OV5647 + `update_aruco_config()` thread-safe + tự phục hồi `3.0s`.
-- `uart_health.py`: Giao thức nhị phân UART1 (`docs/uart_protocol.md`): `0x11 MSG_VISION_HEALTH` (`cam_tree_status`, `cam_tree_fps_x10`, `fruit_aruco_count`, `tree_aruco_id`), `0x21`, `0x22`, `0x23`, `0x30..0x43` (`SLOW_TREE`).
-- `fruit_detector.py` & `vision_fusion.py`: Phân đoạn CIE Lab (tùy chọn `--enable-fruit`), Circle ROI Verification (tùy chọn `--enable-circle-verify`), `analyze_frame_quality()` và xếp hạng `rank_harvest_targets()`.
-- `dashboard.html` & `camera_stream.py`: Web Dashboard tách riêng HTML + HTTP server (`/` `/video_feed` `/video_feed_tree` `/api/status` `/api/sensors` `/api/aruco` `/api/tree` `/api/aruco/config` `/api/targets` `/api/system/git-status` `/api/system/git-sync` `/api/system/network` `/api/drive/config` `/api/drive/command` `/snapshot_aruco` `/snapshot_targets` `/health`).
-- `aruco_cli.py`: CLI thực địa hợp nhất (`scan`, `fuse-scan`, `tune-lab`, `probe-dict`, `verify-hand-eye`, `generate-sheet`, `verify-tree-sheet`, `watch-tree`).
-- `calibrate_camera.py`: Hiệu chuẩn bàn cờ (mặc định **`1920×1080`**), lưu vào `calib_c930e.json` (`.gitignore`).
-- `generate_dual_cam_test_pdf.py`: Xuất PDF vector A4 2 trang `DICT_4X4_100` (cây `75×75 mm` & trái `15×15 mm`).
-- `setup_rpi.sh`, `setup_github_rpi.sh`, `sync_github.sh`, `push_github.ps1`, `setup_wifi_rpi.sh`, `robot-vision.service`: Cài đặt & đồng bộ GitHub (bảo toàn `calib_c930e.json`, `fruit_lab_config.json`, `aruco_config.json`).
+- `vision_config.py`: Tham số SSOT (`DICT_4X4_100`, `FRUIT_SAMPLE_CLASSES`, `CAM_DEFAULT_PORTRAIT_ROTATION="90_cw"`, `SAFE_FOLD_BASE_DEG=-90.0`, `TREE_STOP_FINAL_OFFSET_MM=-125.0`, `MATCH_SOFT_CUTOFF_SEC=220`, `MATCH_CUTOFF_SEC=230`, `GRACE_FINISH_PICK_S=6.0`, `GRIP_*`, `DEPOSIT_POSE_DEG`, quản lý `aruco_config.json` & `camera_pose_config.json`, FK/IK MK2 v2 & `check_clamshell_detach_workspace()`).
+- `aruco_detector.py`: Giải mã thuần `cv2.aruco` cho Camera 1 + `SOLVEPNP_IPPE_SQUARE` + `update_config()`/`update_extrinsics()` thread-safe.
+- `tree_aruco_camera.py`: Luồng `TreeArucoCameraWorker` thuần `cv2.aruco` cho Camera 2 OV5647 + `set_low_power_mode()` + `capture_raw_frame()` + tự phục hồi `3.0s`.
+- `fruit_detector.py`: `OnnxYoloFruitDetector` (`ncnn → onnxruntime → cv2.dnn`, letterbox `114` + unpad, `FRUIT_CLASS_SPECS` diameter), `refine_fruit_centroid_opencv()`, `track_fruits_opencv_roi()`, `analyze_frame_quality()` & CIE Lab dự phòng.
+- `fruit_scan_pipeline.py`: Pipeline quét trái Ý tưởng 1 v2 (Smart Burst + Pipelining nền + DLT SVD + Hungarian + `quick_verify_fruit_present()`).
+- `fsm_harvest.py`: `HarvestFsmController` (`Look-then-Move`: `STANDBY` pre-homed → `INIT_POSE` → `CRUISE` debounce `500 mm` → `STOP_AT_TREE` → `VISION_IK` → `PICK_DEPOSIT` Clamshell + `0x44` kéo xiên + `quick_verify` retry `<= 1` → Cutoff 2 tầng `220s/230s` + `6s` grace + `SAFE_ABORT_RETRACT` → `PRE_DELIVERY_REHOME` → `DELIVER` tham số hóa → dừng cứng `297s`).
+- `uart_health.py`: Giao thức nhị phân UART1 (`docs/uart_protocol.md`): `0x11`, `0x21 (10B)`, `0x22 (34B, ARM_BUSY/ARM_HOMED)`, `0x23 (10B)`, `0x24 MSG_STEP_DONE (16B)`, `0x25 MSG_ARM_DONE (12B)`, `0x30..0x44` (`DRIVE_STEP_DIST=5`, `STOP_ARM_ONLY=3`, `GRIP_CLOSE_SOFT_RELAX=3`, `CMD_ARM_LINEAR 8B`), `execute_arm_command_and_wait()` (chờ `0x25`, fallback `0x22`).
+- `vision_fusion.py`: Hợp nhất dự phòng `VisionFusionEngine` (`--enable-circle-verify` / `--enable-fruit`).
+- `dashboard.html` & `camera_stream.py`: Web Dashboard + `Camera1SessionManager` (khóa `1920×1080` trọn pha cây, 0 UVC thrashing) + toàn bộ HTTP API.
+- `collect_dataset.py` & `export_yolo_onnx.py`: Công cụ thu thập 5 nhóm Dataset (`A1/A2/A3/B/C`) với lọc mờ/tối/lóa & script xuất `.pt → .onnx` FP32 (`opset=12`, `imgsz=640`).
+- `aruco_cli.py`, `calibrate_camera.py`, `generate_dual_cam_test_pdf.py`: CLI thực địa, hiệu chuẩn bàn cờ (`1920×1080`) và xuất PDF ArUco.
+- `setup_rpi.sh`, `setup_github_rpi.sh`, `sync_github.sh`, `push_github.ps1`, `setup_wifi_rpi.sh`, `robot-vision.service`: Cài đặt & đồng bộ GitHub (bảo toàn `calib_c930e.json`, `fruit_lab_config.json`, `aruco_config.json`, `camera_pose_config.json`).
 
 ## Lệnh nhanh
 ```bash
 # Cài đặt môi trường & kích hoạt robot-vision.service
 sudo bash vision_rpi/setup_rpi.sh
 
-# Hiệu chuẩn Camera 1 ở 1920x1080
-~/robot_venv/bin/python vision_rpi/calibrate_camera.py --width 1920 --height 1080 --cols 9 --rows 6 --square-mm 25 --interactive
+# Thu thập Dataset trên Windows Laptop (Logitech C930c index=1, Portrait 90_cw, focus=30)
+python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out dataset_raw
 
-# Tạo tờ in ArUco trái/cây hoặc bàn cờ
-~/robot_venv/bin/python vision_rpi/aruco_cli.py generate-sheet --mode fruit --chessboard
-~/robot_venv/bin/python vision_rpi/aruco_cli.py generate-sheet --mode tree
+# Xuất model YOLO .pt -> ONNX FP32 (opset=12, imgsz=640) & benchmark onnxruntime
+python vision_rpi/export_yolo_onnx.py --weights best.pt --out vision_rpi/models/fruit_yolo.onnx --imgsz 640 --opset 12
 
-# Chạy toàn bộ unit test
+# Chạy toàn bộ unit test (52 tests)
 ~/robot_venv/bin/python -m unittest discover -s vision_rpi/tests -v
 
 # Chạy thử trên PC với 2 USB webcam

@@ -26,6 +26,7 @@ VISION_DIR: Path = Path(__file__).resolve().parent
 DEFAULT_CALIB_PATH: Path = VISION_DIR / "calib_c930e.json"
 DEFAULT_FRUIT_LAB_CONFIG_PATH: Path = VISION_DIR / "fruit_lab_config.json"
 DEFAULT_ARUCO_CONFIG_PATH: Path = VISION_DIR / "aruco_config.json"
+DEFAULT_CAMERA_POSE_CONFIG_PATH: Path = VISION_DIR / "camera_pose_config.json"
 
 # ==============================================================================
 # 1. THÔNG SỐ THUẦN ARUCO 2 CAMERA (CHUẨN PDF `DICT_4X4_100`)
@@ -79,8 +80,83 @@ MIN_MARKER_Z_MM: float = 120.0
 MAX_MARKER_Z_MM: float = 2000.0
 STILL_STABILIZE_FRAMES: int = 5
 
-# Đường kính trái mẫu (mm)
+# Đường kính trái mẫu (mm) — giữ hằng gốc cho tương thích ngược bộ test cũ
 FRUIT_DIAMETER_MM: float = 80.0
+
+# Thông số 3 loại trái mẫu thực tế 30–40 mm (từ khảo sát `Sa_Ban_Sample/`)
+FRUIT_SAMPLE_CLASSES: tuple[str, ...] = ("pumpkin", "persimmon", "mango")
+FRUIT_CLASS_SPECS: dict[str, dict[str, float]] = {
+    "pumpkin": {
+        "width_mm": 38.0,
+        "height_mm": 25.0,
+        "stem_top_offset_mm": 13.0,
+        "z_aim_offset_mm": -4.0,
+    },
+    "persimmon": {
+        "width_mm": 35.0,
+        "height_mm": 34.0,
+        "stem_top_offset_mm": 17.0,
+        "z_aim_offset_mm": -3.0,
+    },
+    "mango": {
+        "width_mm": 28.0,
+        "height_mm": 42.0,
+        "stem_top_offset_mm": 21.0,
+        "z_aim_offset_mm": -3.0,
+    },
+}
+
+# Tham số mặc định cho cấu hình độ cao/góc đặt camera & Motion-Stereo (Ý tưởng 1 v2)
+CAM_DEFAULT_POS_ROBOT_MM: tuple[float, float, float] = (0.0, 155.0, 425.0)
+CAM_DEFAULT_RPY_DEG: tuple[float, float, float] = (0.0, 18.0, 0.0)
+CAM_DEFAULT_PORTRAIT_ROTATION: str = "90_cw"
+STEREO_DEFAULT_STEP_MM: float = 150.0
+STEREO_DEFAULT_NUM_STOPS: int = 3
+BURST_DEFAULT_FRAMES: int = 2
+BURST_DEFAULT_INTERVAL_MS: int = 350
+YOLO_DEFAULT_CONF: float = 0.45
+
+# Tham số FSM Look-then-Move, tư thế an toàn & ngàm Clamshell (tham số hóa chờ chốt thùng)
+SAFE_FOLD_BASE_DEG: float = -90.0
+SAFE_FOLD_SHLD_DEG: float = 100.0
+SAFE_FOLD_ELBW_DEG: float = -40.0
+SCAN_PARK_POSE_DEG: tuple[float, float, float] = (SAFE_FOLD_BASE_DEG, SAFE_FOLD_SHLD_DEG, SAFE_FOLD_ELBW_DEG)
+TRANSIT_RETRACT_SHLD_DEG: float = 95.0
+TRANSIT_RETRACT_ELBW_DEG: float = -35.0
+
+GRIP_APPROACH_DEG: int = 60         # Khe mở hẹp Clamshell 65-75 mm tránh gạt lá thông
+GRIP_DROP_OPEN_DEG: int = 25        # Mở rộng thả trái 105-115 mm
+GRIP_CLOSE_CLAMSHELL_DEG: int = 105 # Đóng kẹp trái 30-40 mm
+
+# Căn chỉnh điểm dừng Stereo: ARM_ORIGIN_ROBOT_MM[1]=+125 nên Y_car_cuối=-125 đưa vai ngang tâm cây
+TREE_STOP_FINAL_OFFSET_MM: float = -125.0
+TREE_TAG_TO_STOP1_MM: float = 0.0
+TREE_REVISIT_COOLDOWN_MM: float = 500.0
+TREE_MARKER_TO_INDEX: dict[int, int] = {1: 1, 2: 2, 3: 3}
+
+# Giới hạn thời gian trận đấu 2 tầng & an toàn
+MATCH_SOFT_CUTOFF_SEC: int = 220
+GRACE_FINISH_PICK_S: float = 6.0
+MAX_TIME_PER_TREE_S: float = 60.0
+MATCH_HARD_FINISH_SEC: int = 297
+ARM_MAX_X_ROBOT_MM: float = 780.0
+
+# Chiến lược tách trái & điểm giao thùng (giữ tham số hóa chờ chốt CAD thùng chứa)
+DETACH_MODE: str = "clamshell_oblique"  # "clamshell_oblique" | "hook_lift_z"
+DEPOSIT_POSE_DEG: tuple[float, float, float] = (-135.0, 75.0, -25.0)
+BIN_PICK_POSES_DEG: tuple[tuple[float, float, float], ...] = ((-135.0, 65.0, -35.0),)
+TUBE_DROP_POSE_DEG: tuple[float, float, float] = (-175.0, 70.0, -15.0)
+
+# Tham số kéo xiên xuống-lùi tách khớp nam châm (giữ `Base` đứng yên)
+FRUIT_DETACH_DELTA_R_MM: float = -30.0
+FRUIT_DETACH_DELTA_Z_MM: float = -55.0
+FRUIT_DETACH_LOW_Z_THRESH_MM: float = 320.0
+FRUIT_DETACH_LOW_DELTA_R_MM: float = -40.0
+FRUIT_DETACH_LOW_DELTA_Z_MM: float = -25.0
+
+# Hình trụ lọc nhiễu vùng tán cây (tâm X=630 mm tính từ tâm ray)
+TREE_CENTER_X_ROBOT_MM: float = 630.0
+TREE_CANOPY_RADIUS_MM: float = 380.0
 
 # 3 hệ bù lệch tâm từ mặt mã ArUco tới tâm trái Ø80mm (mm):
 # - ARUCO_TO_FRUIT_OFFSET_MARKER_MM: theo hệ trục mặt mã (+X phải, +Y lên, +Z ra ngoài mặt mã)
@@ -421,6 +497,160 @@ def save_aruco_config(
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
     return clean
+
+
+# ==============================================================================
+# 4A. QUẢN LÝ & VALIDATE CẤU HÌNH VỊ TRÍ CAMERA ĐỘNG (`camera_pose_config.json`)
+# ==============================================================================
+def default_camera_pose_config() -> dict[str, Any]:
+    """Cấu hình mặc định độ cao/góc đặt Logitech C930e & tham số Motion-Stereo."""
+    return {
+        "x_mm": float(CAM_DEFAULT_POS_ROBOT_MM[0]),
+        "y_mm": float(CAM_DEFAULT_POS_ROBOT_MM[1]),
+        "z_mm": float(CAM_DEFAULT_POS_ROBOT_MM[2]),
+        "roll_deg": float(CAM_DEFAULT_RPY_DEG[0]),
+        "pitch_deg": float(CAM_DEFAULT_RPY_DEG[1]),
+        "yaw_deg": float(CAM_DEFAULT_RPY_DEG[2]),
+        "portrait_rotation": str(CAM_DEFAULT_PORTRAIT_ROTATION),
+        "stereo_step_mm": float(STEREO_DEFAULT_STEP_MM),
+        "stereo_num_stops": int(STEREO_DEFAULT_NUM_STOPS),
+        "burst_frames": int(BURST_DEFAULT_FRAMES),
+        "burst_interval_ms": int(BURST_DEFAULT_INTERVAL_MS),
+        "yolo_conf": float(YOLO_DEFAULT_CONF),
+        "yolo_model_path": "",
+    }
+
+
+def validate_camera_pose_config(
+    data: dict[str, Any],
+    base: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
+    """Kiểm tra hợp lệ & chuẩn hóa cấu hình vị trí camera động từ Web Dashboard."""
+    if not isinstance(data, dict):
+        raise ValueError("Payload cấu hình camera pose phải là object JSON.")
+    defaults = default_camera_pose_config()
+    merged = dict(base) if isinstance(base, dict) else dict(defaults)
+    for k, v in data.items():
+        if v is not None:
+            merged[k] = v
+
+    x_mm = float(_parse_number(merged.get("x_mm"), "x_mm"))
+    if not (-250.0 <= x_mm <= 250.0):
+        raise ValueError("x_mm phải nằm trong [-250.0, 250.0] mm.")
+
+    y_mm = float(_parse_number(merged.get("y_mm"), "y_mm"))
+    if not (-250.0 <= y_mm <= 300.0):
+        raise ValueError("y_mm phải nằm trong [-250.0, 300.0] mm.")
+
+    z_mm = float(_parse_number(merged.get("z_mm"), "z_mm"))
+    if not (150.0 <= z_mm <= 850.0):
+        raise ValueError("z_mm phải nằm trong [150.0, 850.0] mm.")
+
+    roll_deg = float(_parse_number(merged.get("roll_deg"), "roll_deg"))
+    if not (-30.0 <= roll_deg <= 30.0):
+        raise ValueError("roll_deg phải nằm trong [-30.0, 30.0] độ.")
+
+    pitch_deg = float(_parse_number(merged.get("pitch_deg"), "pitch_deg"))
+    if not (-30.0 <= pitch_deg <= 60.0):
+        raise ValueError("pitch_deg phải nằm trong [-30.0, 60.0] độ.")
+
+    yaw_deg = float(_parse_number(merged.get("yaw_deg"), "yaw_deg"))
+    if not (-30.0 <= yaw_deg <= 30.0):
+        raise ValueError("yaw_deg phải nằm trong [-30.0, 30.0] độ.")
+
+    portrait_rotation = str(merged.get("portrait_rotation", "none")).strip()
+    if portrait_rotation not in VALID_ROTATIONS:
+        raise ValueError(
+            f"portrait_rotation '{portrait_rotation}' không hợp lệ. Chọn: {', '.join(VALID_ROTATIONS)}."
+        )
+
+    stereo_step_mm = float(_parse_number(merged.get("stereo_step_mm"), "stereo_step_mm"))
+    if not (80.0 <= stereo_step_mm <= 220.0):
+        raise ValueError("stereo_step_mm phải nằm trong [80.0, 220.0] mm.")
+
+    stereo_num_stops = int(_parse_number(merged.get("stereo_num_stops"), "stereo_num_stops", as_int=True))
+    if stereo_num_stops not in (2, 3):
+        raise ValueError("stereo_num_stops chỉ hỗ trợ 2 hoặc 3 điểm dừng.")
+
+    burst_frames = int(_parse_number(merged.get("burst_frames"), "burst_frames", as_int=True))
+    if not (1 <= burst_frames <= 5):
+        raise ValueError("burst_frames phải nằm trong [1, 5].")
+
+    burst_interval_ms = int(
+        _parse_number(merged.get("burst_interval_ms"), "burst_interval_ms", as_int=True)
+    )
+    if not (100 <= burst_interval_ms <= 600):
+        raise ValueError("burst_interval_ms phải nằm trong [100, 600] ms.")
+
+    yolo_conf = float(_parse_number(merged.get("yolo_conf"), "yolo_conf"))
+    if not (0.15 <= yolo_conf <= 0.95):
+        raise ValueError("yolo_conf phải nằm trong [0.15, 0.95].")
+
+    yolo_model_path = str(merged.get("yolo_model_path", "")).strip()
+
+    return {
+        "x_mm": round(x_mm, 2),
+        "y_mm": round(y_mm, 2),
+        "z_mm": round(z_mm, 2),
+        "roll_deg": round(roll_deg, 2),
+        "pitch_deg": round(pitch_deg, 2),
+        "yaw_deg": round(yaw_deg, 2),
+        "portrait_rotation": portrait_rotation,
+        "stereo_step_mm": round(stereo_step_mm, 1),
+        "stereo_num_stops": stereo_num_stops,
+        "burst_frames": burst_frames,
+        "burst_interval_ms": burst_interval_ms,
+        "yolo_conf": round(yolo_conf, 3),
+        "yolo_model_path": yolo_model_path,
+    }
+
+
+def load_camera_pose_config(
+    config_path: Path = DEFAULT_CAMERA_POSE_CONFIG_PATH,
+) -> dict[str, Any]:
+    """Đọc cấu hình vị trí camera động từ JSON local; fallback mặc định và không ghi đĩa."""
+    defaults = default_camera_pose_config()
+    path = Path(config_path)
+    if not path.exists():
+        return defaults
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return defaults
+    if not isinstance(raw, dict):
+        return defaults
+    try:
+        return validate_camera_pose_config(raw, base=defaults)
+    except ValueError:
+        return defaults
+
+
+def save_camera_pose_config(
+    config: dict[str, Any],
+    config_path: Path = DEFAULT_CAMERA_POSE_CONFIG_PATH,
+) -> dict[str, Any]:
+    """Validate và lưu cấu hình vị trí camera động ra JSON local."""
+    clean = validate_camera_pose_config(config)
+    path = Path(config_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(clean, indent=2, ensure_ascii=False), encoding="utf-8")
+    return clean
+
+
+def camera_pose_to_matrix(pose_cfg: dict[str, Any]) -> np.ndarray:
+    """Chuyển cấu hình vị trí camera (mm & độ) thành ma trận đồng nhất 4x4 Camera -> Robot Base."""
+    return build_cam_to_robot_matrix(
+        cam_pos_robot_mm=(
+            float(pose_cfg["x_mm"]),
+            float(pose_cfg["y_mm"]),
+            float(pose_cfg["z_mm"]),
+        ),
+        extra_rpy_deg=(
+            float(pose_cfg["roll_deg"]),
+            float(pose_cfg["pitch_deg"]),
+            float(pose_cfg["yaw_deg"]),
+        ),
+    )
 
 
 # ==============================================================================
@@ -844,3 +1074,44 @@ def check_arm_workspace(
         if not solve_arm_ik_mk2(pt_lift, arm_origin_robot_mm=arm_origin_robot_mm).reachable:
             return False, r_xy
     return True, r_xy
+
+
+def check_clamshell_detach_workspace(
+    p_robot_mm: tuple[float, float, float] | np.ndarray,
+    delta_r_mm: float = FRUIT_DETACH_DELTA_R_MM,
+    delta_z_mm: float = FRUIT_DETACH_DELTA_Z_MM,
+    arm_origin_robot_mm: tuple[float, float, float] = ARM_ORIGIN_ROBOT_MM,
+) -> tuple[bool, float, tuple[float, float]]:
+    """Kiểm tra điểm kẹp và điểm cuối quỹ đạo kéo xiên xuống-lùi tách khớp nam châm.
+
+    Trả về `(reachable, r_tip_xy_mm, (used_delta_r_mm, used_delta_z_mm))`.
+    Nếu trái nằm thấp (`pz < FRUIT_DETACH_LOW_Z_THRESH_MM`), tự rút giảm hạ `Z`
+    sang `(-40, -25 mm)` để không chạm sàn/tán dưới.
+    """
+    pt = np.asarray(p_robot_mm, dtype=np.float64).ravel()[:3]
+    px, py, pz = float(pt[0]), float(pt[1]), float(pt[2])
+    ox, oy, _ = arm_origin_robot_mm
+    dx, dy = px - ox, py - oy
+    r_xy = float(math.hypot(dx, dy))
+
+    if pz < FRUIT_DETACH_LOW_Z_THRESH_MM and delta_z_mm < FRUIT_DETACH_LOW_DELTA_Z_MM:
+        use_dr = float(FRUIT_DETACH_LOW_DELTA_R_MM)
+        use_dz = float(FRUIT_DETACH_LOW_DELTA_Z_MM)
+    else:
+        use_dr = float(delta_r_mm)
+        use_dz = float(delta_z_mm)
+
+    if not (dx > 50.0 and ARM_Z_MIN_ROBOT_MM <= pz <= ARM_Z_MAX_ROBOT_MM):
+        return False, r_xy, (use_dr, use_dz)
+    if not solve_arm_ik_mk2(pt, arm_origin_robot_mm=arm_origin_robot_mm).reachable:
+        return False, r_xy, (use_dr, use_dz)
+
+    r_end = r_xy + use_dr
+    z_end = pz + use_dz
+    if r_end <= 50.0 or z_end < ARM_Z_MIN_ROBOT_MM:
+        return False, r_xy, (use_dr, use_dz)
+
+    ux, uy = dx / max(1e-6, r_xy), dy / max(1e-6, r_xy)
+    p_end = np.array([ox + ux * r_end, oy + uy * r_end, z_end], dtype=np.float64)
+    ok_end = solve_arm_ik_mk2(p_end, arm_origin_robot_mm=arm_origin_robot_mm).reachable
+    return bool(ok_end), r_xy, (use_dr, use_dz)

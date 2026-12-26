@@ -27,6 +27,7 @@ uint32_t g_lastTelemetryTxMs = 0;
 uint32_t g_lastImuOdomTxMs   = 0;
 uint32_t g_lastNetStatusTxMs = 0;
 uint8_t  g_txSeq             = 0;
+bool     g_prevArmBusy       = false;
 
 int16_t clampInt16(long v) {
   if (v > 32767L) return 32767;
@@ -119,11 +120,50 @@ void sendImuOdom() {
   if (imu.in_curve_180)       flags |= IN_CURVE_180;
   if (safetyIsEstopLatched()) flags |= ESTOP_LATCHED;
   if (drive.drive_active)     flags |= DRIVE_ACTIVE;
+  if (drive.drive_settled)    flags |= DRIVE_SETTLED;
+  if (drive.slip_skew_warn)   flags |= SLIP_SKEW_WARN;
+  if (armIsBusy())            flags |= ARM_BUSY;
+  if (armIsHomed())           flags |= ARM_HOMED;
   pkt.flags   = flags;
   pkt.pwm_pct = (drive.pwm_pct <= 80U) ? drive.pwm_pct : 80U;
 
   sendUartPacket(
       MSG_IMU_ODOM, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+}
+
+void sendArmDoneIfReady() {
+  ArmDoneEvent ev{};
+  while (armPopDoneEvent(&ev)) {
+    ArmDonePayload pkt{};
+    pkt.cmd_seq          = ev.cmd_seq;
+    pkt.cmd_type         = ev.cmd_type;
+    pkt.arm_base_deg_x10 = clampInt16(lroundf(ev.base_deg * 10.0f));
+    pkt.arm_sh_deg_x10   = clampInt16(lroundf(ev.sh_deg * 10.0f));
+    pkt.arm_el_deg_x10   = clampInt16(lroundf(ev.el_deg * 10.0f));
+    pkt.duration_ms      = ev.duration_ms;
+    pkt.status_flags     = ev.status_flags;
+    pkt.grip_angle_deg   = ev.grip_angle_deg;
+    sendUartPacket(
+        MSG_ARM_DONE, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
+  }
+}
+
+void sendStepDoneIfReady() {
+  DriveStepDoneEvent ev{};
+  if (!drivePopStepDoneEvent(ev)) {
+    return;
+  }
+  StepDonePayload pkt{};
+  pkt.delta_y_mm_x10       = ev.delta_y_mm_x10;
+  pkt.delta_lr_diff_mm_x10 = ev.delta_lr_diff_mm_x10;
+  pkt.delta_yaw_deg_x100   = ev.delta_yaw_deg_x100;
+  pkt.delta_pitch_deg_x10  = ev.delta_pitch_deg_x10;
+  pkt.delta_roll_deg_x10   = ev.delta_roll_deg_x10;
+  pkt.settle_ms            = ev.settle_ms;
+  pkt.cmd_seq              = ev.cmd_seq;
+  pkt.status_flags         = ev.status_flags;
+  sendUartPacket(
+      MSG_STEP_DONE, reinterpret_cast<const uint8_t*>(&pkt), sizeof(pkt));
 }
 
 void sendNetStatus() {
@@ -163,8 +203,29 @@ void handleCmdDrive(const UartParsedFrame& frame) {
     return;
   }
 
-  if (cmd.mode > DRIVE_TEST_REV) {
+  if (cmd.mode == DRIVE_STEP_DIST) {
+    if (armIsBusy()) {
+      sendNack(frame.seq, NACK_ERR_LOCKED);
+      return;
+    }
+    const uint16_t speedMag = (cmd.speed_mm_s != 0)
+                                  ? static_cast<uint16_t>(abs(cmd.speed_mm_s))
+                                  : 100U;
+    if (!driveStartStepDist(cmd.max_dist_mm, speedMag, frame.seq, cmd.flags)) {
+      sendNack(frame.seq, NACK_ERR_LEN);
+      return;
+    }
+    sendAck(frame.seq, frame.msg_type);
+    return;
+  }
+
+  if (cmd.mode > DRIVE_STEP_DIST) {
     sendNack(frame.seq, NACK_ERR_UNSUPPORTED);
+    return;
+  }
+
+  if (armIsBusy()) {
+    sendNack(frame.seq, NACK_ERR_LOCKED);
     return;
   }
 
@@ -201,6 +262,11 @@ void handleCmdStop(const UartParsedFrame& frame) {
       }
       break;
 
+    case STOP_ARM_ONLY:
+      armStopHold();
+      sendAck(frame.seq, frame.msg_type);
+      break;
+
     default:
       sendNack(frame.seq, NACK_ERR_UNSUPPORTED);
       break;
@@ -230,7 +296,8 @@ void handleCmdArmMove(const UartParsedFrame& frame) {
   CmdArmMovePayload cmd{};
   memcpy(&cmd, frame.payload, sizeof(cmd));
 
-  if (safetyIsEstopLatched() || armIsLiftInProgress() || armIsHoming()) {
+  if (safetyIsEstopLatched() || armIsLiftInProgress() || armIsHoming() ||
+      armIsLinearActive() || driveGetTelemetry().drive_active) {
     sendNack(frame.seq, NACK_ERR_LOCKED);
     return;
   }
@@ -244,7 +311,33 @@ void handleCmdArmMove(const UartParsedFrame& frame) {
     return;
   }
 
-  armMoveToAngles(baseDeg, shDeg, elDeg, cmd.speed_pct, false);
+  if (armMoveToAngles(baseDeg, shDeg, elDeg, cmd.speed_pct, false, frame.seq)) {
+    sendAck(frame.seq, frame.msg_type);
+  } else {
+    sendNack(frame.seq, NACK_ERR_LOCKED);
+  }
+}
+
+void handleCmdArmLinear(const UartParsedFrame& frame) {
+  if (frame.len != sizeof(CmdArmLinearPayload)) {
+    sendNack(frame.seq, NACK_ERR_LEN);
+    return;
+  }
+  CmdArmLinearPayload cmd{};
+  memcpy(&cmd, frame.payload, sizeof(cmd));
+
+  if (safetyIsEstopLatched() || armIsLiftInProgress() || armIsHoming() ||
+      armIsLinearActive() || armIsGripperBusy() || driveGetTelemetry().drive_active) {
+    sendNack(frame.seq, NACK_ERR_LOCKED);
+    return;
+  }
+
+  const float dR = static_cast<float>(cmd.delta_r_mm_x10) / 10.0f;
+  const float dZ = static_cast<float>(cmd.delta_z_mm_x10) / 10.0f;
+  if (!armStartLinear(dR, dZ, cmd.speed_mm_s, cmd.step_mm, cmd.flags, frame.seq, false)) {
+    sendNack(frame.seq, NACK_ERR_SOFT_LIMIT);
+    return;
+  }
   sendAck(frame.seq, frame.msg_type);
 }
 
@@ -256,15 +349,20 @@ void handleCmdGripper(const UartParsedFrame& frame) {
   CmdGripperPayload cmd{};
   memcpy(&cmd, frame.payload, sizeof(cmd));
 
-  if (safetyIsEstopLatched()) {
+  if (safetyIsEstopLatched() || armIsHoming() || armIsLinearActive() ||
+      driveGetTelemetry().drive_active) {
     sendNack(frame.seq, NACK_ERR_LOCKED);
     return;
   }
+  if (cmd.action > GRIP_CLOSE_SOFT_RELAX) {
+    sendNack(frame.seq, NACK_ERR_UNSUPPORTED);
+    return;
+  }
 
-  if (armCommandGripper(cmd.action, cmd.angle_deg, false)) {
+  if (armCommandGripper(cmd.action, cmd.angle_deg, false, frame.seq)) {
     sendAck(frame.seq, frame.msg_type);
   } else {
-    sendNack(frame.seq, NACK_ERR_UNSUPPORTED);
+    sendNack(frame.seq, NACK_ERR_LOCKED);
   }
 }
 
@@ -276,15 +374,19 @@ void handleCmdArmHome(const UartParsedFrame& frame) {
   CmdArmHomePayload cmd{};
   memcpy(&cmd, frame.payload, sizeof(cmd));
 
-  if (safetyIsEstopLatched()) {
+  if (safetyIsEstopLatched() || driveGetTelemetry().drive_active || armIsLinearActive()) {
     sendNack(frame.seq, NACK_ERR_LOCKED);
     return;
   }
+  if (cmd.action > FOLD_ONLY) {
+    sendNack(frame.seq, NACK_ERR_UNSUPPORTED);
+    return;
+  }
 
-  if (armStartHoming(cmd.action, false)) {
+  if (armStartHoming(cmd.action, false, frame.seq)) {
     sendAck(frame.seq, frame.msg_type);
   } else {
-    sendNack(frame.seq, NACK_ERR_UNSUPPORTED);
+    sendNack(frame.seq, NACK_ERR_LOCKED);
   }
 }
 
@@ -333,6 +435,10 @@ void handleIncomingFrame(const UartParsedFrame& frame, uint32_t nowMs) {
 
     case CMD_ARM_HOME:
       handleCmdArmHome(frame);
+      break;
+
+    case CMD_ARM_LINEAR:
+      handleCmdArmLinear(frame);
       break;
 
     default:
@@ -471,7 +577,8 @@ void setup() {
   Serial.begin(UART1_BAUD);
   Serial1.begin(UART1_BAUD, SERIAL_8N1, PIN_UART1_RX, PIN_UART1_TX);
 
-  // 3. Initialize single I2C bus (Wire @ 100 kHz) with bounded timeout.
+  // 3. Initialize single I2C bus (Wire @ 100 kHz) with 9-pulse bus clear & bounded timeout.
+  imuRecoverI2cBus(PIN_I2C0_SDA, PIN_I2C0_SCL);
   Wire.begin(PIN_I2C0_SDA, PIN_I2C0_SCL, I2C0_FREQ_HZ);
   Wire.setTimeOut(20);
 
@@ -500,9 +607,9 @@ void loop() {
   pollUart1(nowMs);
   pollDebugSerial();
 
-  // Pause 100 kHz I2C reads (~1.4 ms) while arm is stepping/homing (chassis stationary)
+  // Pause 100 kHz I2C reads (~1.4 ms) while arm is stepping/linear/homing (chassis stationary)
   // to keep software stepper pulses jitter-free; imu_mpu6050 clamps dt safely on resume.
-  if (!armIsMoving() && !armIsHoming()) {
+  if (!armIsMoving() && !armIsLinearActive() && !armIsHoming()) {
     imuMpu6050Update(Wire, nowMs);
   }
   sensorsArmUpdate(nowMs);
@@ -521,12 +628,17 @@ void loop() {
 
   const bool estopLatched = safetyIsEstopLatched();
 
-  driveControlUpdate(nowMs, imuData.in_curve_180, estopLatched);
+  driveControlUpdate(nowMs, imuData.in_curve_180, estopLatched, imuData.gz_dps);
   armActuatorsUpdate(nowMs, armSens, estopLatched);
   armStepTick(estopLatched);
+  sendStepDoneIfReady();
+  sendArmDoneIfReady();
 
-  // 5 Hz IMU + Odometry packet (0x22)
-  if (nowMs - g_lastImuOdomTxMs >= IMU_ODOM_TX_PERIOD_MS) {
+  // 5 Hz IMU + Odometry packet (0x22), plus immediate push when ARM_BUSY transitions 1 -> 0.
+  const bool armBusyNow = armIsBusy();
+  const bool armJustIdle = (g_prevArmBusy && !armBusyNow);
+  g_prevArmBusy = armBusyNow;
+  if (armJustIdle || (nowMs - g_lastImuOdomTxMs >= IMU_ODOM_TX_PERIOD_MS)) {
     g_lastImuOdomTxMs = nowMs;
     sendImuOdom();
   }

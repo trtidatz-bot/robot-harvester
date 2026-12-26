@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import glob
 import http.server
+import io
 import json
 import os
 import shutil
@@ -24,6 +25,7 @@ import sys
 import threading
 import time
 import unicodedata
+import zipfile
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Callable, Optional, Union
@@ -49,6 +51,7 @@ from vision_config import (
     CAM_PORTRAIT_ROTATION,
     CAM_RECONNECT_INTERVAL_S,
     DEFAULT_ARUCO_CONFIG_PATH,
+    DEFAULT_CAMERA_POSE_CONFIG_PATH,
     DISABLE_AUTO_EXPOSURE,
     DISABLE_AUTOFOCUS,
     FIXED_EXPOSURE_VALUE,
@@ -67,10 +70,14 @@ from vision_config import (
     VALID_ROTATIONS,
     VISION_DIR,
     default_aruco_config,
+    default_camera_pose_config,
     load_aruco_config,
+    load_camera_pose_config,
     rotate_frame,
     save_aruco_config,
+    save_camera_pose_config,
     validate_aruco_config,
+    validate_camera_pose_config,
 )
 
 # ==============================================================================
@@ -95,6 +102,143 @@ CAPTURE_BUFFER_SIZE: int = 1
 
 _DASHBOARD_HTML_PATH: Path = VISION_DIR / "dashboard.html"
 _DASHBOARD_HTML_CACHE: Optional[bytes] = None
+_DATASET_TMP_DIR: Path = Path("/tmp/robot_dataset")
+_DATASET_LOCK = threading.Lock()
+
+
+class Camera1SessionManager:
+    """Quản lý khóa độ phân giải `1920×1080` trọn pha cây (0 UVC thrashing)."""
+
+    def __init__(
+        self,
+        cap_provider: Callable[[], Optional[cv2.VideoCapture]],
+        still_width: int = STILL_ARUCO_WIDTH,
+        still_height: int = STILL_ARUCO_HEIGHT,
+        preview_width: int = FRAME_WIDTH,
+        preview_height: int = FRAME_HEIGHT,
+    ) -> None:
+        self._cap_provider = cap_provider
+        self._still_size = (int(still_width), int(still_height))
+        self._preview_size = (int(preview_width), int(preview_height))
+        self._lock = threading.Lock()
+        self._locked_1080 = False
+
+    def is_locked_1080(self) -> bool:
+        with self._lock:
+            return self._locked_1080
+
+    def lock_still_1080(self) -> bool:
+        cap = self._cap_provider()
+        if cap is None:
+            return False
+        with self._lock:
+            if self._locked_1080:
+                return True
+            with _CAP_LOCK:
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(self._still_size[0]))
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(self._still_size[1]))
+                for _ in range(2):
+                    cap.grab()
+            self._locked_1080 = True
+            return True
+
+    def unlock_preview_640(self) -> None:
+        cap = self._cap_provider()
+        with self._lock:
+            if not self._locked_1080:
+                return
+            self._locked_1080 = False
+        if cap is not None:
+            with _CAP_LOCK:
+                cap.set(cv2.CAP_PROP_FRAME_WIDTH, float(self._preview_size[0]))
+                cap.set(cv2.CAP_PROP_FRAME_HEIGHT, float(self._preview_size[1]))
+
+    def capture_burst_frames(self, n_frames: int, interval_s: float) -> list[np.ndarray]:
+        cap = self._cap_provider()
+        if cap is None:
+            return []
+        frames: list[np.ndarray] = []
+        count = max(1, min(5, int(n_frames)))
+        dt = max(0.0, min(0.6, float(interval_s)))
+        with self._lock:
+            locked = self._locked_1080
+        for idx in range(count):
+            if idx > 0 and dt > 0.0:
+                time.sleep(dt)
+            if locked:
+                with _CAP_LOCK:
+                    ok, frame = cap.read()
+                if ok and frame is not None and frame.size > 0:
+                    frames.append(frame.copy())
+            else:
+                got = capture_still_frames(
+                    cap=cap,
+                    num_frames=1,
+                    width=self._still_size[0],
+                    height=self._still_size[1],
+                )
+                if got:
+                    frames.append(got[-1])
+        return frames
+
+
+def _save_dataset_capture_ram(
+    cam: str,
+    category: str,
+    frame: np.ndarray,
+    meta: dict[str, Any],
+) -> dict[str, Any]:
+    """Lưu ảnh gốc & metadata JSON vào RAM `/tmp/robot_dataset` (bảo vệ MicroSD)."""
+    safe_cat = "".join(ch for ch in str(category) if ch.isalnum() or ch in ("_", "-")).strip() or "A1_tree_fruits"
+    safe_cam = "cam2" if str(cam).lower() in ("cam2", "tree", "ov5647") else "cam1"
+    ts_ms = int(time.time() * 1000)
+    with _DATASET_LOCK:
+        target_dir = _DATASET_TMP_DIR / safe_cat
+        target_dir.mkdir(parents=True, exist_ok=True)
+        img_name = f"{safe_cam}_{ts_ms}.jpg"
+        meta_name = f"{safe_cam}_{ts_ms}.json"
+        img_path = target_dir / img_name
+        meta_path = target_dir / meta_name
+        ok_enc, buf = cv2.imencode(".jpg", frame, [int(cv2.IMWRITE_JPEG_QUALITY), 95])
+        if not ok_enc:
+            return {"ok": False, "error": "Không nén được ảnh JPEG."}
+        img_path.write_bytes(buf.tobytes())
+        full_meta = dict(meta)
+        full_meta.update(
+            {
+                "file": f"{safe_cat}/{img_name}",
+                "cam": safe_cam,
+                "category": safe_cat,
+                "resolution": [int(frame.shape[1]), int(frame.shape[0])],
+                "timestamp_ms": ts_ms,
+            }
+        )
+        meta_path.write_text(json.dumps(full_meta, indent=2, ensure_ascii=False), encoding="utf-8")
+        total_images = sum(1 for p in _DATASET_TMP_DIR.rglob("*.jpg"))
+    return {
+        "ok": True,
+        "file": f"{safe_cat}/{img_name}",
+        "category": safe_cat,
+        "cam": safe_cam,
+        "resolution": [int(frame.shape[1]), int(frame.shape[0])],
+        "total_images": total_images,
+        "storage_dir": str(_DATASET_TMP_DIR),
+    }
+
+
+def _build_dataset_zip_bytes() -> tuple[bytes, int]:
+    """Đóng gói toàn bộ `/tmp/robot_dataset` thành file zip trong bộ nhớ RAM."""
+    buf = io.BytesIO()
+    count = 0
+    with _DATASET_LOCK:
+        with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_STORED) as zf:
+            if _DATASET_TMP_DIR.exists():
+                for fpath in sorted(_DATASET_TMP_DIR.rglob("*")):
+                    if fpath.is_file():
+                        zf.write(fpath, arcname=str(fpath.relative_to(_DATASET_TMP_DIR)))
+                        if fpath.suffix.lower() == ".jpg":
+                            count += 1
+    return buf.getvalue(), count
 
 
 def _get_dashboard_html() -> bytes:
@@ -218,6 +362,109 @@ class ArucoConfigController:
             "config": self.get_config(),
             "defaults": default_aruco_config(),
             "supported_dicts": list(SUPPORTED_ARUCO_DICTS),
+            "config_path": str(self.config_path),
+        }
+
+
+class CameraPoseConfigController:
+    """Quản lý & cập nhật nóng độ cao `Z_cam`, góc đặt & tham số Motion-Stereo (thread-safe)."""
+
+    def __init__(
+        self,
+        config_path: Path = DEFAULT_CAMERA_POSE_CONFIG_PATH,
+        initial_config: Optional[dict[str, Any]] = None,
+        scan_pipeline=None,
+        aruco_detector=None,
+        fusion_engine=None,
+    ) -> None:
+        self._lock = threading.Lock()
+        self.config_path = Path(config_path)
+        self._config = (
+            validate_camera_pose_config(initial_config)
+            if initial_config is not None
+            else load_camera_pose_config(self.config_path)
+        )
+        self._scan_pipeline = scan_pipeline
+        self._aruco_detector = aruco_detector
+        self._fusion_engine = fusion_engine
+
+    def bind(self, *, scan_pipeline=None, aruco_detector=None, fusion_engine=None) -> None:
+        with self._lock:
+            if scan_pipeline is not None:
+                self._scan_pipeline = scan_pipeline
+            if aruco_detector is not None:
+                self._aruco_detector = aruco_detector
+            if fusion_engine is not None:
+                self._fusion_engine = fusion_engine
+
+    def get_config(self) -> dict[str, Any]:
+        with self._lock:
+            return dict(self._config)
+
+    def get_payload(self) -> dict[str, Any]:
+        return {
+            "ok": True,
+            "config": self.get_config(),
+            "defaults": default_camera_pose_config(),
+            "valid_rotations": list(VALID_ROTATIONS),
+            "config_path": str(self.config_path),
+        }
+
+    def apply_update(self, body: dict[str, Any]) -> dict[str, Any]:
+        if not isinstance(body, dict):
+            return {"ok": False, "http_status": 400, "error": "JSON body phải là object."}
+
+        reset_defaults = bool(body.get("reset_defaults", False))
+        with self._lock:
+            try:
+                candidate = (
+                    default_camera_pose_config()
+                    if reset_defaults
+                    else validate_camera_pose_config(body, base=self._config)
+                )
+            except ValueError as exc:
+                return {"ok": False, "http_status": 400, "error": str(exc)}
+
+            try:
+                saved = save_camera_pose_config(candidate, self.config_path)
+            except OSError as exc:
+                return {
+                    "ok": False,
+                    "http_status": 500,
+                    "error": f"Không ghi được {self.config_path}: {exc}",
+                }
+
+            self._config = saved
+            pipe = self._scan_pipeline
+            ar_det = self._aruco_detector
+            fus = self._fusion_engine
+
+        if pipe is not None:
+            pipe.update_camera_pose(saved)
+        else:
+            from vision_config import camera_pose_to_matrix
+
+            t_cam = camera_pose_to_matrix(saved)
+            rot = str(saved["portrait_rotation"])
+            if ar_det is not None:
+                ar_det.update_extrinsics(t_cam, portrait_rotation=rot)
+            if fus is not None:
+                fus.aruco_detector.update_extrinsics(t_cam, portrait_rotation=rot)
+                fus.fruit_detector.update_extrinsics(t_cam, portrait_rotation=rot)
+
+        msg = (
+            f"Đã khôi phục vị trí camera mặc định (Z={saved['z_mm']:.0f} mm, pitch={saved['pitch_deg']:.1f}°)."
+            if reset_defaults
+            else f"Đã lưu & áp dụng vị trí camera (Z={saved['z_mm']:.0f} mm, pitch={saved['pitch_deg']:.1f}°)."
+        )
+        return {
+            "ok": True,
+            "http_status": 200,
+            "reset_defaults": reset_defaults,
+            "message": msg,
+            "config": self.get_config(),
+            "defaults": default_camera_pose_config(),
+            "valid_rotations": list(VALID_ROTATIONS),
             "config_path": str(self.config_path),
         }
 
@@ -805,7 +1052,22 @@ def _default_tree_payload() -> dict[str, Any]:
     }
 
 
-def _default_status_payload(aruco_cfg: Optional[dict[str, dict[str, Any]]] = None) -> dict[str, Any]:
+_LATEST_SCAN_LOCK = threading.Lock()
+_LATEST_SCAN_RESULT: dict[str, Any] = {
+    "ok": False,
+    "mode": "none",
+    "targets_count": 0,
+    "targets": [],
+    "steps": [],
+    "camera_pose": default_camera_pose_config(),
+    "timestamp": 0.0,
+}
+
+
+def _default_status_payload(
+    aruco_cfg: Optional[dict[str, dict[str, Any]]] = None,
+    camera_pose_cfg: Optional[dict[str, Any]] = None,
+) -> dict[str, Any]:
     with _TELEMETRY_LOCK:
         ar = dict(_LATEST_TELEMETRY)
         tg = dict(_LATEST_TARGETS_TELEMETRY)
@@ -817,6 +1079,7 @@ def _default_status_payload(aruco_cfg: Optional[dict[str, dict[str, Any]]] = Non
         "fused_count": int(tg.get("fused_count", 0)),
         "fruit_only_count": int(tg.get("fruit_only_count", 0)),
         "aruco_config": aruco_cfg or default_aruco_config(),
+        "camera_pose": camera_pose_cfg or default_camera_pose_config(),
         "cam_main": {
             "status": "INIT",
             "status_code": int(CamStatus.INIT),
@@ -1070,9 +1333,19 @@ def _make_handler(
     git_sync_handler: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None,
     network_provider: Optional[Callable[[], dict[str, Any]]] = None,
     aruco_config_controller: Optional[ArucoConfigController] = None,
+    camera_pose_controller: Optional[CameraPoseConfigController] = None,
+    scan_pipeline=None,
+    fsm_controller=None,
+    cam1_session: Optional[Camera1SessionManager] = None,
+    tree_worker=None,
 ) -> type[http.server.BaseHTTPRequestHandler]:
     active_uart = uart_reporter if uart_reporter is not None else UartHealthReporter(port=UART_DEFAULT_PORT)
     active_aruco_cfg = aruco_config_controller if aruco_config_controller is not None else ArucoConfigController(aruco_detector=detector)
+    active_pose_cfg = (
+        camera_pose_controller
+        if camera_pose_controller is not None
+        else CameraPoseConfigController(scan_pipeline=scan_pipeline, aruco_detector=detector, fusion_engine=fusion_engine)
+    )
 
     class StreamRequestHandler(http.server.BaseHTTPRequestHandler):
         def _get_sensors(self) -> dict[str, Any]:
@@ -1114,7 +1387,11 @@ def _make_handler(
             elif path == "/health":
                 self._serve_text(200, "ok")
             elif path == "/api/status":
-                payload = state_provider() if state_provider is not None else _default_status_payload(active_aruco_cfg.get_config())
+                payload = (
+                    state_provider()
+                    if state_provider is not None
+                    else _default_status_payload(active_aruco_cfg.get_config(), active_pose_cfg.get_config())
+                )
                 self._serve_json(200, payload)
             elif path == "/api/sensors":
                 self._serve_json(200, self._get_sensors())
@@ -1123,6 +1400,24 @@ def _make_handler(
                     self._serve_json(200, dict(_LATEST_TELEMETRY))
             elif path == "/api/aruco/config":
                 self._serve_json(200, active_aruco_cfg.get_payload())
+            elif path == "/api/camera/pose":
+                self._serve_json(200, active_pose_cfg.get_payload())
+            elif path == "/api/scan/latest":
+                with _LATEST_SCAN_LOCK:
+                    self._serve_json(200, dict(_LATEST_SCAN_RESULT))
+            elif path == "/api/fsm/status":
+                if fsm_controller is not None:
+                    self._serve_json(200, fsm_controller.get_status())
+                else:
+                    self._serve_json(200, {"fsm_state": "READY", "fsm_state_code": int(FsmState.READY), "active": False})
+            elif path == "/api/dataset/download.zip":
+                zip_bytes, img_cnt = _build_dataset_zip_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", f'attachment; filename="robot_dataset_{img_cnt}.zip"')
+                self.send_header("Content-Length", str(len(zip_bytes)))
+                self.end_headers()
+                self.wfile.write(zip_bytes)
             elif path == "/api/targets":
                 with _TELEMETRY_LOCK:
                     self._serve_json(200, dict(_LATEST_TARGETS_TELEMETRY))
@@ -1146,7 +1441,16 @@ def _make_handler(
 
         def do_POST(self) -> None:
             path = urlparse(self.path).path
-            if path not in ("/api/drive/config", "/api/drive/command", "/api/aruco/config", "/api/system/git-sync"):
+            if path not in (
+                "/api/drive/config",
+                "/api/drive/command",
+                "/api/aruco/config",
+                "/api/camera/pose",
+                "/api/scan/trigger",
+                "/api/arm/home",
+                "/api/dataset/capture",
+                "/api/system/git-sync",
+            ):
                 self._serve_json(404, {"ok": False, "error": "Not Found"})
                 return
             body = self._read_json_body()
@@ -1163,6 +1467,16 @@ def _make_handler(
                 res = active_aruco_cfg.apply_update(body)
                 status_code = int(res.get("http_status", 200 if res.get("ok") else 400))
                 self._serve_json(status_code, {k: v for k, v in res.items() if k != "http_status"})
+            elif path == "/api/camera/pose":
+                res = active_pose_cfg.apply_update(body)
+                status_code = int(res.get("http_status", 200 if res.get("ok") else 400))
+                self._serve_json(status_code, {k: v for k, v in res.items() if k != "http_status"})
+            elif path == "/api/scan/trigger":
+                self._handle_scan_trigger(body)
+            elif path == "/api/arm/home":
+                self._handle_arm_home(body)
+            elif path == "/api/dataset/capture":
+                self._handle_dataset_capture(body)
             elif path == "/api/drive/config":
                 self._handle_drive_config(body)
             elif path == "/api/drive/command":
@@ -1175,6 +1489,145 @@ def _make_handler(
                 )
                 status_code = int(res.get("http_status", 200 if res.get("ok") else 500))
                 self._serve_json(status_code, {k: v for k, v in res.items() if k != "http_status"})
+
+        def _handle_arm_home(self, body: dict[str, Any]) -> None:
+            from uart_health import ArmHomeAction
+
+            action = int(body.get("action", int(ArmHomeAction.HOME_ALL_AND_FOLD)))
+            if action < 0 or action > int(ArmHomeAction.FOLD_ONLY):
+                self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {action}"})
+                return
+            uart_status = active_uart.get_status()
+            if not uart_status.get("esp32_connected"):
+                self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để Homing."})
+                return
+            res = active_uart.send_cmd_arm_home(action=action)
+            self._serve_json(200 if res.get("ok") else 500, res)
+
+        def _handle_dataset_capture(self, body: dict[str, Any]) -> None:
+            cam = str(body.get("cam", "cam1")).strip().lower()
+            category = str(body.get("category", "A1_tree_fruits")).strip()
+            pose = active_pose_cfg.get_config()
+            if cam in ("cam2", "tree", "ov5647"):
+                if tree_worker is None or not hasattr(tree_worker, "capture_raw_frame"):
+                    self._serve_json(503, {"ok": False, "error": "Camera 2 chưa sẵn sàng."})
+                    return
+                frame = tree_worker.capture_raw_frame()
+                if frame is None:
+                    self._serve_json(503, {"ok": False, "error": "Chưa có khung hình mới từ Camera 2."})
+                    return
+                res = _save_dataset_capture_ram("cam2", category, frame, {"note": str(body.get("note", ""))})
+                self._serve_json(200 if res.get("ok") else 500, res)
+                return
+
+            active_cap = cap_provider() if cap_provider is not None else cap
+            if active_cap is None:
+                self._serve_json(503, {"ok": False, "error": "Camera 1 chưa sẵn sàng."})
+                return
+            if cam1_session is not None:
+                got = cam1_session.capture_burst_frames(1, 0.0)
+            else:
+                got = capture_still_frames(cap=active_cap, num_frames=1, width=STILL_ARUCO_WIDTH, height=STILL_ARUCO_HEIGHT)
+            if not got:
+                self._serve_json(500, {"ok": False, "error": "Không chụp được ảnh tĩnh 1920x1080 từ Camera 1."})
+                return
+            raw = rotate_frame(got[-1], str(body.get("rotate", pose["portrait_rotation"])))
+            res = _save_dataset_capture_ram(
+                "cam1",
+                category,
+                raw,
+                {"camera_pose": pose, "note": str(body.get("note", ""))},
+            )
+            self._serve_json(200 if res.get("ok") else 500, res)
+
+        def _handle_scan_trigger(self, body: dict[str, Any]) -> None:
+            from fruit_scan_pipeline import FruitScanPipeline, scanned_fruit_to_dict
+
+            active_cap = cap_provider() if cap_provider is not None else cap
+            if active_cap is None:
+                self._serve_json(503, {"ok": False, "error": "Camera 1 chưa sẵn sàng để quét trái."})
+                return
+            pipe = scan_pipeline
+            if pipe is None:
+                pipe = FruitScanPipeline(
+                    camera_pose_config=active_pose_cfg.get_config(),
+                    aruco_detector=detector,
+                )
+            pose = active_pose_cfg.get_config()
+            mode = str(body.get("mode", "single")).strip().lower()
+            burst_n = max(1, min(5, int(body.get("burst_frames", pose["burst_frames"]))))
+            interval_s = max(0.05, float(pose["burst_interval_ms"]) / 1000.0)
+
+            def _capture_burst(n_frames: int, dt_s: float) -> list[np.ndarray]:
+                if cam1_session is not None:
+                    return cam1_session.capture_burst_frames(n_frames, dt_s)
+                out_frames: list[np.ndarray] = []
+                for idx in range(max(1, int(n_frames))):
+                    if idx > 0 and dt_s > 0.0:
+                        time.sleep(min(0.6, dt_s))
+                    got = capture_still_frames(cap=active_cap, num_frames=1, width=STILL_ARUCO_WIDTH, height=STILL_ARUCO_HEIGHT)
+                    if got:
+                        out_frames.append(got[-1])
+                return out_frames
+
+            if mode == "stereo_3pt":
+                uart_status = active_uart.get_status()
+                if not uart_status.get("esp32_connected"):
+                    self._serve_json(
+                        503,
+                        {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để chạy bước nhích Motion-Stereo 3 điểm."},
+                    )
+                    return
+
+                def _step_fn(dist_mm: int):
+                    res = active_uart.execute_motion_stereo_step(dist_mm=dist_mm, speed_mm_s=100, timeout_s=5.0)
+                    return res.get("step_done") if res.get("ok") else None
+
+                if cam1_session is not None:
+                    cam1_session.lock_still_1080()
+                try:
+                    raw_res = pipe.scan_three_point_stereo(_capture_burst, _step_fn, apply_rotation=True)
+                finally:
+                    if cam1_session is not None:
+                        cam1_session.unlock_preview_640()
+                if not raw_res.get("ok"):
+                    self._serve_json(500, raw_res)
+                    return
+                targets_json = [scanned_fruit_to_dict(t) for t in raw_res["targets"]]
+                payload = {
+                    "ok": True,
+                    "mode": raw_res["mode"],
+                    "views_captured": raw_res["views_captured"],
+                    "steps": raw_res["steps"],
+                    "targets_count": len(targets_json),
+                    "targets": targets_json,
+                    "camera_pose": pose,
+                    "yolo_backend": pipe.yolo_detector.backend_name,
+                    "timestamp": time.time(),
+                }
+            else:
+                frames = _capture_burst(burst_n, interval_s)
+                if not frames:
+                    self._serve_json(500, {"ok": False, "error": "Chụp khung hình tĩnh 1920x1080 thất bại."})
+                    return
+                targets, _obs = pipe.scan_single_view(frames, apply_rotation=True)
+                targets_json = [scanned_fruit_to_dict(t) for t in targets]
+                payload = {
+                    "ok": True,
+                    "mode": "single_burst",
+                    "views_captured": 1,
+                    "steps": [],
+                    "targets_count": len(targets_json),
+                    "targets": targets_json,
+                    "camera_pose": pose,
+                    "yolo_backend": pipe.yolo_detector.backend_name,
+                    "timestamp": time.time(),
+                }
+
+            with _LATEST_SCAN_LOCK:
+                _LATEST_SCAN_RESULT.clear()
+                _LATEST_SCAN_RESULT.update(payload)
+            self._serve_json(200, payload)
 
         def _handle_drive_config(self, body: dict[str, Any]) -> None:
             cur_cfg = active_uart.get_drive_config()
@@ -1403,6 +1856,11 @@ class MJPEGStreamServer:
         git_status_provider: Optional[Callable[[], dict[str, Any]]] = None,
         git_sync_handler: Optional[Callable[[dict[str, Any]], dict[str, Any]]] = None,
         aruco_config_controller: Optional[ArucoConfigController] = None,
+        camera_pose_controller: Optional[CameraPoseConfigController] = None,
+        scan_pipeline=None,
+        fsm_controller=None,
+        cam1_session: Optional[Camera1SessionManager] = None,
+        tree_worker=None,
     ) -> None:
         self.host = host
         self.buffer = FrameBuffer()
@@ -1412,6 +1870,11 @@ class MJPEGStreamServer:
             aruco_config_controller
             if aruco_config_controller is not None
             else ArucoConfigController(aruco_detector=detector)
+        )
+        self.camera_pose_controller = (
+            camera_pose_controller
+            if camera_pose_controller is not None
+            else CameraPoseConfigController(scan_pipeline=scan_pipeline, aruco_detector=detector, fusion_engine=fusion_engine)
         )
         handler = _make_handler(
             self.buffer,
@@ -1427,6 +1890,11 @@ class MJPEGStreamServer:
             git_status_provider=git_status_provider,
             git_sync_handler=git_sync_handler,
             aruco_config_controller=self.aruco_config_controller,
+            camera_pose_controller=self.camera_pose_controller,
+            scan_pipeline=scan_pipeline,
+            fsm_controller=fsm_controller,
+            cam1_session=cam1_session,
+            tree_worker=tree_worker,
         )
         if host in ("", "0.0.0.0", "::"):
             try:
@@ -1482,6 +1950,8 @@ def run(argv: Optional[list[str]] = None) -> int:
     parser.add_argument("--tree-ev", type=float, default=TREE_CAMERA_EV, help="Bù sáng EV cho Auto Exposure Camera 2")
     parser.add_argument("--no-tree", action="store_true", help="Tắt Camera 2 định danh cây")
     parser.add_argument("--aruco-config", type=Path, default=DEFAULT_ARUCO_CONFIG_PATH, help="File JSON cấu hình ArUco 2 camera")
+    parser.add_argument("--camera-pose-config", type=Path, default=DEFAULT_CAMERA_POSE_CONFIG_PATH, help="File JSON cấu hình độ cao/góc đặt Camera 1")
+    parser.add_argument("--yolo-model", default="", help="Đường dẫn model YOLO (.param/.onnx) cho pipeline quét trái")
     parser.add_argument("--uart-port", default=UART_DEFAULT_PORT, help="Cổng UART1 tới ESP32-S3 (mặc định /dev/serial0)")
     parser.add_argument("--no-uart", action="store_true", help="Tắt luồng gửi trạng thái UART1")
     parser.add_argument("--rotation", default=CAM_PORTRAIT_ROTATION, choices=VALID_ROTATIONS, help="Góc xoay Portrait")
@@ -1510,8 +1980,22 @@ def run(argv: Optional[list[str]] = None) -> int:
     aruco_cfg_ctrl = ArucoConfigController(config_path=args.aruco_config)
     initial_cfg = aruco_cfg_ctrl.get_config()
 
-    detector = _get_preview_detector(cam1_cfg=initial_cfg["cam1_fruit"], portrait_rotation=args.rotation) if enable_aruco else None
-    fusion_engine = _get_fusion_engine(portrait_rotation=args.rotation, detector=detector) if (enable_aruco and enable_fruit) else None
+    pose_init_override = None
+    loaded_pose = load_camera_pose_config(args.camera_pose_config)
+    if str(args.yolo_model).strip():
+        loaded_pose["yolo_model_path"] = str(args.yolo_model).strip()
+        pose_init_override = loaded_pose
+    camera_pose_ctrl = CameraPoseConfigController(config_path=args.camera_pose_config, initial_config=pose_init_override)
+    initial_pose = camera_pose_ctrl.get_config()
+    active_rotation = str(args.rotation) if args.rotation else str(initial_pose["portrait_rotation"])
+
+    detector = _get_preview_detector(cam1_cfg=initial_cfg["cam1_fruit"], portrait_rotation=active_rotation) if enable_aruco else None
+    fusion_engine = _get_fusion_engine(portrait_rotation=active_rotation, detector=detector) if (enable_aruco and enable_fruit) else None
+
+    from fruit_scan_pipeline import FruitScanPipeline
+
+    scan_pipeline = FruitScanPipeline(camera_pose_config=initial_pose, aruco_detector=detector)
+    camera_pose_ctrl.bind(scan_pipeline=scan_pipeline, aruco_detector=detector, fusion_engine=fusion_engine)
 
     started_at = time.monotonic()
     state_lock = threading.Lock()
@@ -1594,6 +2078,7 @@ def run(argv: Optional[list[str]] = None) -> int:
             "fused_count": int(tg_info.get("fused_count", 0)),
             "fruit_only_count": int(tg_info.get("fruit_only_count", 0)),
             "aruco_config": aruco_cfg_ctrl.get_config(),
+            "camera_pose": camera_pose_ctrl.get_config(),
             "cam_main": {
                 "status": c1_status.name, "status_code": int(c1_status), "fps": c1_fps,
                 "consecutive_fails": c1_fails, "aruco_count": int(ar_info.get("count", 0)),
@@ -1616,6 +2101,24 @@ def run(argv: Optional[list[str]] = None) -> int:
     if tree_worker is not None:
         tree_worker.start()
 
+    cam1_session = Camera1SessionManager(
+        cap_provider=lambda: cam1_state["cap"],
+        still_width=STILL_ARUCO_WIDTH,
+        still_height=STILL_ARUCO_HEIGHT,
+        preview_width=FRAME_WIDTH,
+        preview_height=FRAME_HEIGHT,
+    )
+
+    from fsm_harvest import HarvestFsmController, LiveUartHarvestIo
+
+    fsm_io = LiveUartHarvestIo(uart_reporter=uart_reporter, cam1_session=cam1_session, tree_worker=tree_worker)
+    fsm_controller = HarvestFsmController(
+        io=fsm_io,
+        pipeline=scan_pipeline,
+        on_state_change=lambda _st: uart_reporter.notify_state_change() if uart_reporter is not None else None,
+    )
+    fsm_controller.start()
+
     server: Optional[MJPEGStreamServer] = None
     if enable_stream:
         server = MJPEGStreamServer(
@@ -1623,6 +2126,8 @@ def run(argv: Optional[list[str]] = None) -> int:
             state_provider=_build_full_status, tree_provider=_get_cam2_status,
             cap_provider=lambda: cam1_state["cap"], fusion_engine=fusion_engine,
             uart_reporter=uart_reporter, aruco_config_controller=aruco_cfg_ctrl,
+            camera_pose_controller=camera_pose_ctrl, scan_pipeline=scan_pipeline,
+            fsm_controller=fsm_controller, cam1_session=cam1_session, tree_worker=tree_worker,
         )
         server.start()
     else:
@@ -1725,12 +2230,18 @@ def run(argv: Optional[list[str]] = None) -> int:
                 compute_quality=(frame_idx % 10 == 1),
             )
             if server is not None and server.buffer.has_clients:
-                ok_enc, encoded = cv2.imencode(".jpg", processed, encode_params)
+                out_img = (
+                    cv2.resize(processed, (FRAME_WIDTH, FRAME_HEIGHT), interpolation=cv2.INTER_AREA)
+                    if cam1_session.is_locked_1080() and processed.shape[1] > FRAME_WIDTH
+                    else processed
+                )
+                ok_enc, encoded = cv2.imencode(".jpg", out_img, encode_params)
                 if ok_enc:
                     server.buffer.update(encoded.tobytes())
     except KeyboardInterrupt:
         pass
     finally:
+        fsm_controller.stop()
         _release_cam1()
         if tree_worker is not None:
             tree_worker.stop()

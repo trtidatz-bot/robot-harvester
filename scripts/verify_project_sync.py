@@ -237,6 +237,13 @@ def check_kinematics_and_soft_limits(root: Path = REPO_ROOT) -> list[str]:
     sf_b = _get_h("SAFE_FOLD_BASE_DEG")
     sf_s = _get_h("SAFE_FOLD_SHLD_DEG")
     sf_e = _get_h("SAFE_FOLD_ELBW_DEG")
+    for label, hv, pv in (
+        ("SAFE_FOLD_BASE_DEG", sf_b, _get_py_num("SAFE_FOLD_BASE_DEG")),
+        ("SAFE_FOLD_SHLD_DEG", sf_s, _get_py_num("SAFE_FOLD_SHLD_DEG")),
+        ("SAFE_FOLD_ELBW_DEG", sf_e, _get_py_num("SAFE_FOLD_ELBW_DEG")),
+    ):
+        if not (math.isnan(hv) or math.isnan(pv)) and abs(hv - pv) > 1e-4:
+            errors.append(f"[SOFT_LIMIT] Lệch {label}: arm_actuators.h={hv} vs vision_config.py={pv}.")
     eli_min = _get_h("ELBW_INTERIOR_MIN_DEG")
     eli_max = _get_h("ELBW_INTERIOR_MAX_DEG")
     if not any(math.isnan(v) for v in (sf_b, sf_s, sf_e, eli_min, eli_max)):

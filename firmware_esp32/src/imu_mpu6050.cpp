@@ -26,6 +26,28 @@ constexpr float    CURVE_GZ_THRESH_DPS = 18.0f;
 constexpr uint32_t CURVE_HOLD_MS      = 300UL;
 constexpr uint8_t  MAX_CONSEC_I2C_ERR = 5U;
 
+constexpr uint16_t STEP_BIAS_SAMPLES    = 30U;   // ~150 ms @ 200 Hz
+constexpr uint32_t STEP_SAMPLE_MS       = 5UL;   // 200 Hz
+constexpr uint32_t STEP_BIAS_TIMEOUT_MS = 350UL;
+
+enum class StepImuMode : uint8_t {
+  IDLE = 0,
+  BIAS_COLLECT,
+  INTEGRATING
+};
+
+StepImuMode s_stepMode        = StepImuMode::IDLE;
+uint16_t    s_stepBiasCount   = 0;
+int32_t     s_stepBiasSumGz   = 0;
+float       s_stepBiasGzRaw   = 0.0f;
+bool        s_stepBiasOk      = false;
+uint32_t    s_stepBiasStartMs = 0;
+uint32_t    s_stepLastSampMs  = 0;
+uint32_t    s_stepLastUs      = 0;
+float       s_stepDeltaYawDeg = 0.0f;
+float       s_stepStartPitch  = 0.0f;
+float       s_stepStartRoll   = 0.0f;
+
 enum class ImuState : uint8_t {
   DISCONNECTED = 0,
   CALIBRATING,
@@ -163,6 +185,10 @@ void imuMpu6050Update(TwoWire& wire, uint32_t nowMs) {
       return;
     }
     s_lastProbeMs = nowMs;
+    wire.end();
+    imuRecoverI2cBus(PIN_I2C0_SDA, PIN_I2C0_SCL);
+    wire.begin(PIN_I2C0_SDA, PIN_I2C0_SCL, I2C0_FREQ_HZ);
+    wire.setTimeOut(20);
     probeAndConfigure(wire, nowMs);
     return;
   }
@@ -209,8 +235,9 @@ void imuMpu6050Update(TwoWire& wire, uint32_t nowMs) {
     return;
   }
 
-  // State == READY: run 10 ms complementary filter update
-  if (nowMs - s_lastSampleMs < IMU_UPDATE_MS) {
+  // State == READY: single unified I2C read (100 Hz idle, 200 Hz during Motion-Stereo step)
+  const uint32_t samplePeriodMs = (s_stepMode != StepImuMode::IDLE) ? STEP_SAMPLE_MS : IMU_UPDATE_MS;
+  if (nowMs - s_lastSampleMs < samplePeriodMs) {
     return;
   }
   s_lastSampleMs = nowMs;
@@ -219,6 +246,7 @@ void imuMpu6050Update(TwoWire& wire, uint32_t nowMs) {
   if (!readRawImu(wire, ax, ay, az, gx, gy, gz)) {
     if (++s_consecErrCount >= MAX_CONSEC_I2C_ERR) {
       resetDisconnectedState();
+      s_stepMode    = StepImuMode::IDLE;
       s_lastProbeMs = nowMs;
     }
     return;
@@ -229,7 +257,7 @@ void imuMpu6050Update(TwoWire& wire, uint32_t nowMs) {
   float dt = static_cast<float>(nowUs - s_lastUpdateUs) * 1.0e-6f;
   s_lastUpdateUs = nowUs;
   if (dt <= 0.0f || dt > 0.25f) {
-    dt = static_cast<float>(IMU_UPDATE_MS) * 1.0e-3f;
+    dt = static_cast<float>(samplePeriodMs) * 1.0e-3f;
   }
 
   const float axG = static_cast<float>(ax) / ACCEL_LSB_PER_G;
@@ -242,7 +270,28 @@ void imuMpu6050Update(TwoWire& wire, uint32_t nowMs) {
 
   s_data.gx_dps = (static_cast<float>(gx) - s_biasGxRaw) / GYRO_LSB_PER_DPS;
   s_data.gy_dps = (static_cast<float>(gy) - s_biasGyRaw) / GYRO_LSB_PER_DPS;
-  s_data.gz_dps = (static_cast<float>(gz) - s_biasGzRaw) / GYRO_LSB_PER_DPS;
+
+  // Use fresh short-window zero-bias while integrating Motion-Stereo step (no deadband overwrite).
+  if (s_stepMode == StepImuMode::BIAS_COLLECT) {
+    s_stepBiasSumGz += gz;
+    ++s_stepBiasCount;
+    if (s_stepBiasCount >= STEP_BIAS_SAMPLES) {
+      s_stepBiasGzRaw = static_cast<float>(s_stepBiasSumGz) / static_cast<float>(s_stepBiasCount);
+      s_stepBiasOk    = true;
+    }
+    s_data.gz_dps = IMU_YAW_SIGN * ((static_cast<float>(gz) - s_biasGzRaw) / GYRO_LSB_PER_DPS);
+  } else if (s_stepMode == StepImuMode::INTEGRATING) {
+    float stepDt = static_cast<float>(nowUs - s_stepLastUs) * 1.0e-6f;
+    s_stepLastUs = nowUs;
+    if (stepDt <= 0.0f || stepDt > 0.05f) {
+      stepDt = static_cast<float>(STEP_SAMPLE_MS) * 1.0e-3f;
+    }
+    const float gzStepDps = IMU_YAW_SIGN * ((static_cast<float>(gz) - s_stepBiasGzRaw) / GYRO_LSB_PER_DPS);
+    s_data.gz_dps      = gzStepDps;
+    s_stepDeltaYawDeg += gzStepDps * stepDt;
+  } else {
+    s_data.gz_dps = IMU_YAW_SIGN * ((static_cast<float>(gz) - s_biasGzRaw) / GYRO_LSB_PER_DPS);
+  }
 
   const float accelRoll  = atan2f(ayG, azG) * RAD_TO_DEG_F;
   const float accelPitch = atan2f(-axG, sqrtf(ayG * ayG + azG * azG)) * RAD_TO_DEG_F;
@@ -271,6 +320,103 @@ void imuMpu6050Update(TwoWire& wire, uint32_t nowMs) {
 
 void imuMpu6050ResetYaw() {
   s_data.yaw_deg = 0.0f;
+}
+
+void imuRecoverI2cBus(uint8_t sdaPin, uint8_t sclPin) {
+  pinMode(sdaPin, INPUT_PULLUP);
+  pinMode(sclPin, OUTPUT);
+  digitalWrite(sclPin, HIGH);
+  delayMicroseconds(5);
+  for (uint8_t i = 0; i < 9U; ++i) {
+    if (digitalRead(sdaPin) == HIGH) {
+      break;
+    }
+    digitalWrite(sclPin, LOW);
+    delayMicroseconds(5);
+    digitalWrite(sclPin, HIGH);
+    delayMicroseconds(5);
+  }
+  // Generate STOP condition
+  pinMode(sdaPin, OUTPUT);
+  digitalWrite(sdaPin, LOW);
+  delayMicroseconds(5);
+  digitalWrite(sclPin, HIGH);
+  delayMicroseconds(5);
+  digitalWrite(sdaPin, HIGH);
+  delayMicroseconds(5);
+  pinMode(sdaPin, INPUT_PULLUP);
+  pinMode(sclPin, INPUT_PULLUP);
+}
+
+void imuStepBeginZeroBias(uint32_t nowMs) {
+  s_stepBiasCount   = 0;
+  s_stepBiasSumGz   = 0;
+  s_stepBiasGzRaw   = s_biasGzRaw;
+  s_stepBiasOk      = false;
+  s_stepBiasStartMs = nowMs;
+  s_stepLastSampMs  = nowMs;
+  s_stepDeltaYawDeg = 0.0f;
+  s_stepStartPitch  = s_data.pitch_deg;
+  s_stepStartRoll   = s_data.roll_deg;
+  s_stepMode        = (s_state == ImuState::READY) ? StepImuMode::BIAS_COLLECT : StepImuMode::IDLE;
+}
+
+bool imuStepIsBiasReady() {
+  if (s_state != ImuState::READY) {
+    return true;
+  }
+  if (s_stepMode == StepImuMode::BIAS_COLLECT &&
+      (s_stepBiasCount >= STEP_BIAS_SAMPLES ||
+       (millis() - s_stepBiasStartMs >= STEP_BIAS_TIMEOUT_MS))) {
+    if (s_stepBiasCount >= 10U) {
+      s_stepBiasGzRaw = static_cast<float>(s_stepBiasSumGz) / static_cast<float>(s_stepBiasCount);
+      s_stepBiasOk    = true;
+    } else {
+      s_stepBiasGzRaw = s_biasGzRaw;
+      s_stepBiasOk    = false;
+    }
+    return true;
+  }
+  return s_stepMode != StepImuMode::BIAS_COLLECT;
+}
+
+void imuStepStartIntegrate() {
+  if (s_state != ImuState::READY) {
+    s_stepMode = StepImuMode::IDLE;
+    return;
+  }
+  if (s_stepMode == StepImuMode::BIAS_COLLECT && s_stepBiasCount >= 10U) {
+    s_stepBiasGzRaw = static_cast<float>(s_stepBiasSumGz) / static_cast<float>(s_stepBiasCount);
+    s_stepBiasOk    = true;
+  }
+  s_stepDeltaYawDeg = 0.0f;
+  s_stepStartPitch  = s_data.pitch_deg;
+  s_stepStartRoll   = s_data.roll_deg;
+  s_stepLastUs      = micros();
+  s_stepLastSampMs  = millis();
+  s_stepMode        = StepImuMode::INTEGRATING;
+}
+
+void imuStepAbort() {
+  s_stepMode        = StepImuMode::IDLE;
+  s_stepBiasCount   = 0;
+  s_stepBiasSumGz   = 0;
+  s_stepBiasOk      = false;
+  s_stepDeltaYawDeg = 0.0f;
+}
+
+void imuStepUpdate(TwoWire& wire, uint32_t nowMs) {
+  // Unified inside imuMpu6050Update() to eliminate duplicate I2C reads & gz_dps overwrite.
+  (void)wire;
+  (void)nowMs;
+}
+
+void imuStepFinish(float& deltaYawDeg, float& deltaPitchDeg, float& deltaRollDeg, bool& biasOk) {
+  deltaYawDeg   = s_stepDeltaYawDeg;
+  deltaPitchDeg = s_data.pitch_deg - s_stepStartPitch;
+  deltaRollDeg  = s_data.roll_deg - s_stepStartRoll;
+  biasOk        = s_stepBiasOk;
+  s_stepMode    = StepImuMode::IDLE;
 }
 
 ImuData imuMpu6050GetData() {

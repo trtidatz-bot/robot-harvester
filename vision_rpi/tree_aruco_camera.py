@@ -219,6 +219,9 @@ class TreeArucoCameraWorker:
         self._last_error: Optional[str] = None
         self._picam2: Any = None
         self._cap: Optional[cv2.VideoCapture] = None
+        self._low_power_mode: bool = False
+        self._low_power_hz: float = 1.0
+        self._latest_raw_frame: Optional[np.ndarray] = None
 
         validated = validate_cam2_aruco_config(
             {
@@ -521,6 +524,19 @@ class TreeArucoCameraWorker:
         cv2.putText(work, "Camera 2", (12, 26), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (56, 189, 248), 2, cv2.LINE_AA)
         return work
 
+    def set_low_power_mode(self, enabled: bool, hz: float = 1.0) -> None:
+        """Hạ tần suất giải mã xuống `hz` (mặc định 1 Hz) khi robot đang hái, giữ `CamStatus.OK`."""
+        with self._lock:
+            self._low_power_mode = bool(enabled)
+            self._low_power_hz = max(0.2, min(15.0, float(hz)))
+
+    def capture_raw_frame(self) -> Optional[np.ndarray]:
+        """Trả bản sao frame gốc mới nhất (dùng chụp dataset Cam 2)."""
+        with self._lock:
+            if self._latest_raw_frame is None:
+                return None
+            return self._latest_raw_frame.copy()
+
     def _run_loop(self) -> None:
         from camera_stream import evaluate_camera_health
 
@@ -596,25 +612,31 @@ class TreeArucoCameraWorker:
             with self._lock:
                 self._consecutive_fails = 0
                 self._mean_luma = mean_luma
+                self._latest_raw_frame = frame
                 if dt > 0:
                     inst_fps = 1.0 / dt
                     self._ema_fps = inst_fps if self._ema_fps == 0.0 else (0.9 * self._ema_fps + 0.1 * inst_fps)
                 ema = self._ema_fps
+                low_power = self._low_power_mode
+                low_hz = self._low_power_hz
                 dict_name = self.dict_name
                 allowed_ids = self.allowed_ids
                 a_dict, a_params, a_det = self._aruco_dict, self._aruco_params, self._aruco_detector
 
-            self._set_status(
-                evaluate_camera_health(
-                    opened=True,
-                    consecutive_fails=0,
-                    ema_fps=ema,
-                    min_stable_fps=CAM_TREE_MIN_STABLE_FPS,
-                    max_consecutive_fails=CAM_MAX_CONSECUTIVE_FAILS,
-                    started_at=self._started_at,
-                    now=now,
+            if low_power:
+                self._set_status(CamStatus.OK)
+            else:
+                self._set_status(
+                    evaluate_camera_health(
+                        opened=True,
+                        consecutive_fails=0,
+                        ema_fps=ema,
+                        min_stable_fps=CAM_TREE_MIN_STABLE_FPS,
+                        max_consecutive_fails=CAM_MAX_CONSECUTIVE_FAILS,
+                        started_at=self._started_at,
+                        now=now,
+                    )
                 )
-            )
             detections = decode_tree_aruco_markers(
                 frame,
                 dict_name=dict_name,
@@ -630,6 +652,9 @@ class TreeArucoCameraWorker:
                 ok_enc, encoded = cv2.imencode(".jpg", annotated, encode_params)
                 if ok_enc:
                     self.frame_buffer.update(encoded.tobytes())
+
+            if low_power:
+                self._stop_event.wait(timeout=1.0 / low_hz)
 
         self._close_device()
 

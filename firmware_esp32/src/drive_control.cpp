@@ -9,6 +9,7 @@
 #include <driver/pcnt.h>
 #endif
 
+#include "imu_mpu6050.h"
 #include "pinout.h"
 #include "uart_protocol.h"
 
@@ -28,6 +29,24 @@ constexpr float    PID_KP               = 0.00065f;
 constexpr float    PID_KI               = 0.00120f;
 constexpr float    PID_KD               = 0.00004f;
 constexpr float    PID_INT_MAX          = 0.25f;
+
+constexpr float    STEP_MAX_SPEED_MM_S  = 120.0f;
+constexpr float    STEP_MIN_SPEED_MM_S  = 28.0f;
+constexpr float    STEP_ACCEL_MM_S2     = 200.0f;
+constexpr float    STEP_SYNC_KP         = 2.2f;     // mm/s correction per mm (dL - dR)
+constexpr float    STEP_SLIP_WARN_MM    = 4.0f;
+constexpr uint32_t STEP_MOVE_TIMEOUT_MS = 6000UL;
+constexpr uint32_t STEP_SETTLE_HOLD_MS  = 150UL;
+constexpr uint32_t STEP_SETTLE_TMO_MS   = 1500UL;
+constexpr int16_t  STEP_SETTLE_VEL_MM_S = 3;
+constexpr float    STEP_SETTLE_GZ_DPS   = 1.5f;
+
+enum class StepPhase : uint8_t {
+  IDLE = 0,
+  PRE_BIAS,
+  MOVING,
+  SETTLING
+};
 
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
 pcnt_unit_handle_t s_pcntLeft  = nullptr;
@@ -57,6 +76,19 @@ float    s_intL             = 0.0f;
 float    s_intR             = 0.0f;
 float    s_prevErrL         = 0.0f;
 float    s_prevErrR         = 0.0f;
+
+StepPhase          s_stepPhase         = StepPhase::IDLE;
+uint8_t            s_stepCmdSeq        = 0;
+uint16_t           s_stepTargetDistMm  = 0;
+float              s_stepMaxVelMmS     = STEP_MAX_SPEED_MM_S;
+float              s_stepCurrVelMmS    = 0.0f;
+uint32_t           s_stepPhaseStartMs  = 0;
+uint32_t           s_stepSettleStartMs = 0;
+uint32_t           s_stepQuietSinceMs  = 0;
+bool               s_stepQuietActive   = false;
+bool               s_stepTimedOut      = false;
+bool               s_stepEventReady    = false;
+DriveStepDoneEvent s_stepEvent{};
 
 DriveTelemetry s_telem{};
 
@@ -90,7 +122,11 @@ void applyMotorPwm(
     uint8_t& outPct) {
   const float cfgCap = clampFloat(static_cast<float>(maxPctCfg) / 100.0f, 0.0f, MAX_DRIVE_PWM_RATIO);
   const float hardCap = (cfgCap < MAX_DRIVE_PWM_RATIO) ? cfgCap : MAX_DRIVE_PWM_RATIO;
-  const float clamped = clampFloat(signedRatio, -hardCap, hardCap);
+  float adjusted = signedRatio;
+  if (DRIVE_MIN_STICTION_PWM > 0.0f && fabsf(adjusted) > 0.005f && fabsf(adjusted) < DRIVE_MIN_STICTION_PWM) {
+    adjusted = (adjusted >= 0.0f) ? DRIVE_MIN_STICTION_PWM : -DRIVE_MIN_STICTION_PWM;
+  }
+  const float clamped = clampFloat(adjusted, -hardCap, hardCap);
 
   uint32_t duty = static_cast<uint32_t>(fabsf(clamped) * static_cast<float>(LEDC_MAX_RAW) + 0.5f);
   if (duty > HARD_MAX_PWM_DUTY) {
@@ -293,7 +329,10 @@ void driveControlInit() {
 
   zeroAllMotorPwm();
   resetPidState();
+  s_stepPhase    = StepPhase::IDLE;
+  s_stepEventReady = false;
   s_telem        = DriveTelemetry{};
+  s_telem.drive_settled = true;
   s_lastUpdateMs = millis();
 }
 
@@ -321,29 +360,82 @@ void driveSetCommand(
     driveStop();
     return;
   }
+  s_stepPhase    = StepPhase::IDLE;
   s_mode         = mode;
   s_cmdSpeedMmS  = speedMmS;
   s_cmdMaxDistMm = maxDistMm;
   s_cmdFlags     = flags;
   s_driveActive  = true;
+  s_telem.drive_settled = false;
+  s_telem.slip_skew_warn = false;
 
   s_startLeftDistMm  = s_leftDistFloatMm;
   s_startRightDistMm = s_rightDistFloatMm;
   resetPidState();
 }
 
+bool driveStartStepDist(
+    uint16_t distMm,
+    uint16_t maxSpeedMmS,
+    uint8_t cmdSeq,
+    uint8_t flags) {
+  if (distMm == 0U) {
+    return false;
+  }
+  const uint16_t clampedDist = (distMm < 20U) ? 20U : ((distMm > 400U) ? 400U : distMm);
+  const float reqSpeed = (maxSpeedMmS > 0U) ? static_cast<float>(maxSpeedMmS) : STEP_MAX_SPEED_MM_S;
+
+  s_mode             = DRIVE_STEP_DIST;
+  s_cmdSpeedMmS      = static_cast<int16_t>(lroundf(clampFloat(reqSpeed, STEP_MIN_SPEED_MM_S, STEP_MAX_SPEED_MM_S)));
+  s_cmdMaxDistMm     = clampedDist;
+  s_cmdFlags         = static_cast<uint8_t>(flags & ~DRIVE_FLAG_USE_IMU_CURVE_DIFF);
+  s_driveActive      = true;
+
+  s_stepCmdSeq       = cmdSeq;
+  s_stepTargetDistMm = clampedDist;
+  s_stepMaxVelMmS    = clampFloat(reqSpeed, STEP_MIN_SPEED_MM_S, STEP_MAX_SPEED_MM_S);
+  s_stepCurrVelMmS   = 0.0f;
+  s_stepPhase        = StepPhase::PRE_BIAS;
+  s_stepPhaseStartMs = millis();
+  s_stepQuietActive  = false;
+  s_stepTimedOut     = false;
+  s_stepEventReady   = false;
+
+  s_startLeftDistMm  = s_leftDistFloatMm;
+  s_startRightDistMm = s_rightDistFloatMm;
+  s_telem.drive_settled  = false;
+  s_telem.slip_skew_warn = false;
+  resetPidState();
+  zeroAllMotorPwm();
+  imuStepBeginZeroBias(s_stepPhaseStartMs);
+  return true;
+}
+
+bool drivePopStepDoneEvent(DriveStepDoneEvent& out) {
+  if (!s_stepEventReady) {
+    return false;
+  }
+  out = s_stepEvent;
+  s_stepEventReady = false;
+  return true;
+}
+
 void driveStop() {
-  s_mode                   = DRIVE_STOP;
-  s_cmdSpeedMmS            = 0;
-  s_cmdMaxDistMm           = 0;
-  s_driveActive            = false;
-  s_telem.drive_active     = false;
+  imuStepAbort();
+  s_mode                    = DRIVE_STOP;
+  s_cmdSpeedMmS             = 0;
+  s_cmdMaxDistMm            = 0;
+  s_driveActive             = false;
+  s_stepPhase               = StepPhase::IDLE;
+  s_stepCurrVelMmS          = 0.0f;
+  s_telem.drive_active      = false;
   s_telem.target_speed_mm_s = 0;
   resetPidState();
   zeroAllMotorPwm();
 }
 
 void driveEmergencyStop() {
+  imuStepAbort();
   driveStop();
 }
 
@@ -356,9 +448,9 @@ void driveResetDistance() {
   s_telem.right_dist_mm = 0;
 }
 
-void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched) {
+void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched, float gzDps) {
   if (estopLatched) {
-    if (s_driveActive || s_telem.pwm_pct > 0U) {
+    if (s_driveActive || s_telem.pwm_pct > 0U || s_stepPhase != StepPhase::IDLE) {
       driveEmergencyStop();
     }
     // Still keep encoder odometry updating at 20 ms even when stopped
@@ -393,7 +485,134 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched) {
     zeroAllMotorPwm();
     s_telem.drive_active      = false;
     s_telem.target_speed_mm_s = 0;
+    s_telem.drive_settled     = (abs(s_telem.left_vel_mm_s) <= STEP_SETTLE_VEL_MM_S &&
+                                 abs(s_telem.right_vel_mm_s) <= STEP_SETTLE_VEL_MM_S);
     return;
+  }
+
+  // 1A. Forward-only trapezoidal Motion-Stereo positioning state machine
+  if (s_mode == DRIVE_STEP_DIST) {
+    const float dL = s_leftDistFloatMm - s_startLeftDistMm;
+    const float dR = s_rightDistFloatMm - s_startRightDistMm;
+    const float avgTraveled = 0.5f * (dL + dR);
+    const float distRem = static_cast<float>(s_stepTargetDistMm) - avgTraveled;
+
+    if (s_stepPhase == StepPhase::PRE_BIAS) {
+      zeroAllMotorPwm();
+      s_telem.drive_active      = true;
+      s_telem.drive_settled     = false;
+      s_telem.target_speed_mm_s = 0;
+      if (imuStepIsBiasReady()) {
+        s_startLeftDistMm  = s_leftDistFloatMm;
+        s_startRightDistMm = s_rightDistFloatMm;
+        s_stepPhase        = StepPhase::MOVING;
+        s_stepPhaseStartMs = nowMs;
+        s_stepCurrVelMmS   = STEP_MIN_SPEED_MM_S;
+        resetPidState();
+        imuStepStartIntegrate();
+      }
+      return;
+    }
+
+    if (s_stepPhase == StepPhase::MOVING) {
+      const bool moveTimedOut = (nowMs - s_stepPhaseStartMs >= STEP_MOVE_TIMEOUT_MS);
+      if (distRem <= 1.0f || moveTimedOut) {
+        zeroAllMotorPwm();
+        resetPidState();
+        s_stepCurrVelMmS    = 0.0f;
+        s_stepTimedOut      = moveTimedOut;
+        s_stepPhase         = StepPhase::SETTLING;
+        s_stepSettleStartMs = nowMs;
+        s_stepQuietActive   = false;
+        s_telem.target_speed_mm_s = 0;
+        return;
+      }
+
+      // Trapezoidal ramp with braking bound sqrt(2 * a * distRem)
+      const float vBrake = sqrtf(2.0f * STEP_ACCEL_MM_S2 * ((distRem > 0.0f) ? distRem : 0.0f));
+      const float vAccel = s_stepCurrVelMmS + STEP_ACCEL_MM_S2 * dtSec;
+      float vCmd = (vAccel < s_stepMaxVelMmS) ? vAccel : s_stepMaxVelMmS;
+      if (vBrake < vCmd) {
+        vCmd = vBrake;
+      }
+      s_stepCurrVelMmS = clampFloat(vCmd, STEP_MIN_SPEED_MM_S, s_stepMaxVelMmS);
+
+      // Cross-coupling sync keeps wheels aligned inside rail clearance (no curve diff)
+      float targetLMmS = s_stepCurrVelMmS;
+      float targetRMmS = s_stepCurrVelMmS;
+      if ((s_cmdFlags & DRIVE_FLAG_HEADING_HOLD) != 0U) {
+        const float syncCorr = clampFloat(STEP_SYNC_KP * (dL - dR), -25.0f, 25.0f);
+        targetLMmS = clampFloat(s_stepCurrVelMmS - syncCorr, 0.0f, STEP_MAX_SPEED_MM_S);
+        targetRMmS = clampFloat(s_stepCurrVelMmS + syncCorr, 0.0f, STEP_MAX_SPEED_MM_S);
+      }
+
+      const float maxCapRatio =
+          clampFloat(static_cast<float>(s_cfgMaxPwmPct) / 100.0f, 0.0f, MAX_DRIVE_PWM_RATIO);
+      const float pwmCmdL = computeWheelPid(targetLMmS, velLMmS, dtSec, maxCapRatio, s_intL, s_prevErrL);
+      const float pwmCmdR = computeWheelPid(targetRMmS, velRMmS, dtSec, maxCapRatio, s_intR, s_prevErrR);
+
+      uint8_t pctL = 0;
+      uint8_t pctR = 0;
+      applyMotorPwm(PIN_L_RPWM, LEDC_CH_L_RPWM, PIN_L_LPWM, LEDC_CH_L_LPWM, pwmCmdL, s_cfgMaxPwmPct, pctL);
+      applyMotorPwm(PIN_R_RPWM, LEDC_CH_R_RPWM, PIN_R_LPWM, LEDC_CH_R_LPWM, pwmCmdR, s_cfgMaxPwmPct, pctR);
+
+      s_telem.target_speed_mm_s = static_cast<uint16_t>(lroundf(s_stepCurrVelMmS));
+      s_telem.pwm_pct           = (pctL > pctR) ? pctL : pctR;
+      s_telem.drive_active      = true;
+      s_telem.drive_settled     = false;
+      return;
+    }
+
+    if (s_stepPhase == StepPhase::SETTLING) {
+      zeroAllMotorPwm();
+      s_telem.drive_active      = true;
+      s_telem.target_speed_mm_s = 0;
+      const bool quiet = (abs(s_telem.left_vel_mm_s) <= STEP_SETTLE_VEL_MM_S &&
+                          abs(s_telem.right_vel_mm_s) <= STEP_SETTLE_VEL_MM_S &&
+                          fabsf(gzDps) < STEP_SETTLE_GZ_DPS);
+      if (quiet) {
+        if (!s_stepQuietActive) {
+          s_stepQuietActive  = true;
+          s_stepQuietSinceMs = nowMs;
+        }
+      } else {
+        s_stepQuietActive = false;
+      }
+
+      const uint32_t settleElapsed = nowMs - s_stepSettleStartMs;
+      const bool settleDone = (s_stepQuietActive && (nowMs - s_stepQuietSinceMs >= STEP_SETTLE_HOLD_MS));
+      const bool settleTimedOut = (settleElapsed >= STEP_SETTLE_TMO_MS);
+      if (settleDone || settleTimedOut) {
+        float dYaw = 0.0f;
+        float dPitch = 0.0f;
+        float dRoll = 0.0f;
+        bool biasOk = false;
+        imuStepFinish(dYaw, dPitch, dRoll, biasOk);
+
+        const float lrDiff = dL - dR;
+        const bool slipWarn = (fabsf(lrDiff) > STEP_SLIP_WARN_MM);
+        uint8_t flags = 0U;
+        if (settleDone && !s_stepTimedOut) flags |= STEP_FLAG_SETTLED;
+        if (slipWarn)                      flags |= STEP_FLAG_SLIP_SKEW_WARN;
+        if (biasOk)                        flags |= STEP_FLAG_GYRO_BIAS_OK;
+        if (s_stepTimedOut || settleTimedOut) flags |= STEP_FLAG_TIMEOUT_STOP;
+
+        s_stepEvent.delta_y_mm_x10       = static_cast<int32_t>(lroundf(avgTraveled * 10.0f));
+        s_stepEvent.delta_lr_diff_mm_x10 = static_cast<int16_t>(lroundf(clampFloat(lrDiff * 10.0f, -32768.0f, 32767.0f)));
+        s_stepEvent.delta_yaw_deg_x100   = static_cast<int16_t>(lroundf(clampFloat(dYaw * 100.0f, -32768.0f, 32767.0f)));
+        s_stepEvent.delta_pitch_deg_x10  = static_cast<int16_t>(lroundf(clampFloat(dPitch * 10.0f, -32768.0f, 32767.0f)));
+        s_stepEvent.delta_roll_deg_x10   = static_cast<int16_t>(lroundf(clampFloat(dRoll * 10.0f, -32768.0f, 32767.0f)));
+        s_stepEvent.settle_ms            = static_cast<uint16_t>((settleElapsed > 65535UL) ? 65535UL : settleElapsed);
+        s_stepEvent.cmd_seq              = s_stepCmdSeq;
+        s_stepEvent.status_flags         = flags;
+        s_stepEventReady                 = true;
+
+        s_telem.drive_settled  = (settleDone && !s_stepTimedOut);
+        s_telem.slip_skew_warn = slipWarn;
+        driveStop();
+      }
+      return;
+    }
   }
 
   // 2. Check max distance stop condition

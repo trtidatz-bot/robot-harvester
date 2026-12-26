@@ -258,6 +258,18 @@ class ArucoDetector:
             self._apply_validated_config(validated)
             return dict(validated)
 
+    def update_extrinsics(
+        self,
+        t_cam_to_robot: np.ndarray,
+        portrait_rotation: Optional[str] = None,
+    ) -> None:
+        """Cập nhật nóng ma trận ngoại tham số Camera -> Robot Base và góc xoay Portrait."""
+        with self._lock:
+            self.t_cam_to_robot = np.asarray(t_cam_to_robot, dtype=np.float64).reshape(4, 4).copy()
+            if portrait_rotation is not None:
+                self.portrait_rotation = str(portrait_rotation)
+            self._calib_cache.clear()
+
     def _get_calib_for_shape(self, width: int, height: int) -> CameraCalibration:
         if self.calibration is not None:
             if self.calibration.width == width and self.calibration.height == height:

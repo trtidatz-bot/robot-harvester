@@ -22,9 +22,9 @@ Bạn là **Kỹ sư Nhúng & Điều khiển chấp hành (C++ / Arduino / Plat
    - **An toàn động cơ 12V trên nguồn 4S (14.8V):** Luôn **khóa cứng `max_PWM <= 80%`** ở tầng driver động cơ di chuyển.
 2. **Điều khiển cánh tay 3× NEMA 17 (`DRV8825`) & Servo (`MG996R`):**
    - Xuất xung STEP/DIR/EN điều khiển 3× NEMA 17 qua 3× DRV8825 (vi bước 1/16 hoặc 1/32 gạt DIP trên đế 1.07, dòng giới hạn bằng vít Vref = 0.35–0.45V giữ mát gá PETG, không dùng UART2) theo biên dạng vận tốc S-curve hoặc Trapezoidal để chống rung giật.
-   - Thực hiện quy trình **Homing 2 pha tự động (`CMD_ARM_HOME`) + `SAFE_FOLD`** bằng **3 công tắc hành trình `KW12-3`** (đấu **`NC -> GND`**, `INPUT_PULLUP` trên `GPIO1 / GPIO2 / GPIO19`, thứ tự an toàn `Khuỷu -> Vai -> Đế xoay`, lùi `3°`, chạm chậm lần 2 chốt mốc gốc, có bảo vệ biên cứng & timeout trục).
-   - Kiểm tra **Soft Limit** cho mọi chuyển động khớp trước khi xuất xung; thực hiện đúng trình tự an toàn: đóng kẹp `MG996R` → **nhấc thẳng lên theo trục Z `+2.5 cm` tháo móc** → sau đó mới xoay đế về thùng chứa.
-   - Điều khiển `1× MG996R` (cấp nguồn riêng đúng **6.00V** từ Buck `XL4016E1`) tại `GPIO14` cho ngàm kẹp chữ C (bỏ hoàn toàn servo cửa xả).
+   - Thực thi quy trình **Homing 2 pha tự động (`CMD_ARM_HOME`, `HomingStage::FOLDING`) + `SAFE_FOLD (-90°, 100°, -40°)`**, nội suy tuyến tính nguyên tử **`0x44 CMD_ARM_LINEAR`** (khóa Base, `<=32` điểm, nối tốc độ liên tục), báo kết thúc **`0x25 MSG_ARM_DONE`** và hỗ trợ **`STOP_ARM_ONLY=3`** (giữ `PIN_STEP_EN=LOW`).
+   - Điều khiển `1× MG996R` (`6.00V` tại `GPIO14`) non-blocking Ramp `3°/20ms` + **`GRIP_CLOSE_SOFT_RELAX=3`** nhả `5°` + cắt PWM `duty=0` coast sau `10s`; tương thích ngược `CLOSE_AND_LIFT_25MM` (nhấc Z `+2.5 cm`).
+   - Gộp 1 lần đọc I2C **`Wire` (`100/200 Hz`, `IMU_YAW_SIGN=+1.0f`, phục hồi bus trong reprobe `3000 ms`, `imuStepAbort()` trong `driveStop()`)** và khóa liên động tuyệt đối `Drive ↔ Arm`.
 3. **Cảm biến, Giao tiếp & Hiển thị (1 bus I2C phần cứng + 3 công tắc hành trình):**
    - **`Wire` (`100 kHz`, dây xoắn `~30–35 cm` từ mũi trước tầng 2, tạm ngưng poll khi tay đang bước/homing):** Đọc `MPU6050 (0x68)`.
    - **`3× KW12-3` (`GPIO1/2/19`, `NC -> GND`, `INPUT_PULLUP`):** Đọc trạng thái chống dội `20 ms`, phát hiện chạm công tắc/hở dây (đã bỏ `AS5600/TCA9548A`, `LCD 1602 I2C` & `VL53L1X`).

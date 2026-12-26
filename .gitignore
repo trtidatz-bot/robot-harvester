@@ -31,6 +31,7 @@ firmware_esp32/.vscode/ipch/
 vision_rpi/calib_c930e.json
 vision_rpi/fruit_lab_config.json
 vision_rpi/aruco_config.json
+vision_rpi/camera_pose_config.json
 vision_rpi/*.jpg
 vision_rpi/*.jpeg
 vision_rpi/*.png
@@ -59,6 +60,8 @@ cad/stl/
 OldVersions/
 Inventor/OldVersions/
 vision_rpi/models/*.onnx
+vision_rpi/models/*.param
+vision_rpi/models/*.bin
 
 # --- OS metadata & Cloud Sync temp ---
 .DS_Store

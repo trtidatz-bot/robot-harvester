@@ -35,6 +35,8 @@ _VISION_HEALTH_STRUCT = struct.Struct("<BBHHBBBBH")  # 12 bytes
 _ESP_TELEMETRY_STRUCT = struct.Struct("<BHBhhh")  # 10 bytes
 _IMU_ODOM_STRUCT = struct.Struct("<hhhhhhhhhhhiiHBB")  # 34 bytes
 _NET_STATUS_STRUCT = struct.Struct("<BB4sbbH")  # 10 bytes
+_STEP_DONE_STRUCT = struct.Struct("<ihhhhHBB")  # 16 bytes
+_ARM_DONE_STRUCT = struct.Struct("<BBhhhHBB")  # 12 bytes
 _ACK_STRUCT = struct.Struct("<BB")
 
 _CMD_DRIVE_STRUCT = struct.Struct("<hHBB")  # 6 bytes
@@ -43,6 +45,7 @@ _CMD_SET_SPEED_CFG_STRUCT = struct.Struct("<HBBH")  # 6 bytes
 _CMD_ARM_MOVE_STRUCT = struct.Struct("<hhhH")  # 8 bytes
 _CMD_GRIPPER_STRUCT = struct.Struct("<BB")  # 2 bytes
 _CMD_ARM_HOME_STRUCT = struct.Struct("<B")  # 1 byte
+_CMD_ARM_LINEAR_STRUCT = struct.Struct("<hhHBB")  # 8 bytes
 
 DEFAULT_CRUISE_SPEED_MM_S: int = 250
 MAX_CRUISE_SPEED_MM_S: int = 800
@@ -92,6 +95,32 @@ class ImuOdomFlags(IntFlag):
     IN_CURVE_180 = 0x02
     ESTOP_LATCHED = 0x04
     DRIVE_ACTIVE = 0x08
+    DRIVE_SETTLED = 0x10
+    SLIP_SKEW_WARN = 0x20
+    ARM_BUSY = 0x40
+    ARM_HOMED = 0x80
+
+
+class ArmDoneFlags(IntFlag):
+    """Bitmask trạng thái hoàn tất lệnh cánh tay trong `0x25 MSG_ARM_DONE`."""
+
+    NONE = 0x00
+    OK = 0x01
+    HOMED = 0x02
+    LIMIT_HIT = 0x04
+    TIMEOUT = 0x08
+    ABORTED = 0x10
+    GRIP_RELAXED = 0x20
+
+
+class StepDoneFlags(IntFlag):
+    """Bitmask cờ trạng thái trong `0x24 MSG_STEP_DONE`."""
+
+    NONE = 0x00
+    SETTLED = 0x01
+    SLIP_SKEW_WARN = 0x02
+    GYRO_BIAS_OK = 0x04
+    TIMEOUT_STOP = 0x08
 
 
 class MsgType(IntEnum):
@@ -104,12 +133,15 @@ class MsgType(IntEnum):
     MSG_ESP_TELEMETRY = 0x21
     MSG_IMU_ODOM = 0x22
     MSG_NET_STATUS = 0x23
+    MSG_STEP_DONE = 0x24
+    MSG_ARM_DONE = 0x25
     CMD_DRIVE = 0x30
     CMD_STOP = 0x31
     CMD_SET_SPEED_CFG = 0x32
     CMD_ARM_MOVE = 0x40
     CMD_GRIPPER = 0x41
     CMD_ARM_HOME = 0x43
+    CMD_ARM_LINEAR = 0x44
 
 
 class HwErrMask(IntFlag):
@@ -151,6 +183,7 @@ class DriveMode(IntEnum):
     SLOW_TREE = 2
     TEST_FWD = 3
     TEST_REV = 4
+    DRIVE_STEP_DIST = 5
 
 
 class DriveFlags(IntFlag):
@@ -158,6 +191,7 @@ class DriveFlags(IntFlag):
 
     NONE = 0x00
     USE_IMU_CURVE_DIFF = 0x01
+    HEADING_HOLD = 0x02
 
 
 class StopReason(IntEnum):
@@ -166,6 +200,7 @@ class StopReason(IntEnum):
     NORMAL = 0
     SOFT_ESTOP = 1
     CLEAR_ESTOP = 2
+    STOP_ARM_ONLY = 3
 
 
 class GripperAction(IntEnum):
@@ -174,6 +209,7 @@ class GripperAction(IntEnum):
     OPEN = 0
     CLOSE = 1
     CLOSE_AND_LIFT_25MM = 2
+    CLOSE_SOFT_RELAX = 3
 
 
 class EspWifiState(IntEnum):
@@ -463,6 +499,69 @@ def imu_odom_to_dict(odom: Optional[ImuOdomPayload]) -> Optional[dict[str, Any]]
         "in_curve_180": bool(flags & int(ImuOdomFlags.IN_CURVE_180)),
         "estop_latched": bool(flags & int(ImuOdomFlags.ESTOP_LATCHED)),
         "drive_active": bool(flags & int(ImuOdomFlags.DRIVE_ACTIVE)),
+        "drive_settled": bool(flags & int(ImuOdomFlags.DRIVE_SETTLED)),
+        "slip_skew_warn": bool(flags & int(ImuOdomFlags.SLIP_SKEW_WARN)),
+        "arm_busy": bool(flags & int(ImuOdomFlags.ARM_BUSY)),
+        "arm_homed": bool(flags & int(ImuOdomFlags.ARM_HOMED)),
+    }
+
+
+@dataclass(frozen=True)
+class StepDonePayload:
+    """Payload 16 bytes cho `0x24 MSG_STEP_DONE` (`<ihhhhHBB`)."""
+
+    delta_y_mm_x10: int = 0
+    delta_lr_diff_mm_x10: int = 0
+    delta_yaw_deg_x100: int = 0
+    delta_pitch_deg_x10: int = 0
+    delta_roll_deg_x10: int = 0
+    settle_ms: int = 0
+    cmd_seq: int = 0
+    status_flags: int = 0
+
+
+def pack_step_done(step: StepDonePayload) -> bytes:
+    """Đóng gói `StepDonePayload` thành 16 bytes `<ihhhhHBB`."""
+    return _STEP_DONE_STRUCT.pack(
+        _clamp_i32(step.delta_y_mm_x10),
+        _clamp_i16(step.delta_lr_diff_mm_x10),
+        _clamp_i16(step.delta_yaw_deg_x100),
+        _clamp_i16(step.delta_pitch_deg_x10),
+        _clamp_i16(step.delta_roll_deg_x10),
+        _clamp_u16(step.settle_ms),
+        _clamp_u8(step.cmd_seq),
+        _clamp_u8(step.status_flags),
+    )
+
+
+def unpack_step_done(data: bytes) -> StepDonePayload:
+    """Giải mã 16 bytes `<ihhhhHBB` thành `StepDonePayload`."""
+    if len(data) != _STEP_DONE_STRUCT.size:
+        raise ValueError(
+            f"MSG_STEP_DONE phải dài {_STEP_DONE_STRUCT.size} bytes, nhận {len(data)} bytes."
+        )
+    vals = _STEP_DONE_STRUCT.unpack(data)
+    return StepDonePayload(*vals)
+
+
+def step_done_to_dict(step: Optional[StepDonePayload]) -> Optional[dict[str, Any]]:
+    """Quy đổi `StepDonePayload` sang dict JSON (mm, độ, cờ settled/slip)."""
+    if step is None:
+        return None
+    flags = int(step.status_flags)
+    return {
+        "delta_y_mm": round(float(step.delta_y_mm_x10) / 10.0, 1),
+        "delta_lr_diff_mm": round(float(step.delta_lr_diff_mm_x10) / 10.0, 1),
+        "delta_yaw_deg": round(float(step.delta_yaw_deg_x100) / 100.0, 2),
+        "delta_pitch_deg": round(float(step.delta_pitch_deg_x10) / 10.0, 1),
+        "delta_roll_deg": round(float(step.delta_roll_deg_x10) / 10.0, 1),
+        "settle_ms": int(step.settle_ms),
+        "cmd_seq": int(step.cmd_seq),
+        "status_flags": flags,
+        "settled": bool(flags & int(StepDoneFlags.SETTLED)),
+        "slip_skew_warn": bool(flags & int(StepDoneFlags.SLIP_SKEW_WARN)),
+        "gyro_bias_ok": bool(flags & int(StepDoneFlags.GYRO_BIAS_OK)),
+        "timeout_stop": bool(flags & int(StepDoneFlags.TIMEOUT_STOP)),
     }
 
 
@@ -593,9 +692,85 @@ def pack_cmd_gripper(action: int = 0, angle_deg: int = 90) -> bytes:
     )
 
 
+@dataclass(frozen=True)
+class ArmDonePayload:
+    """Payload 12 bytes cho `0x25 MSG_ARM_DONE` (`<BBhhhHBB`)."""
+
+    cmd_seq: int = 0
+    cmd_type: int = 0
+    arm_base_deg_x10: int = 0
+    arm_sh_deg_x10: int = 0
+    arm_el_deg_x10: int = 0
+    duration_ms: int = 0
+    status_flags: int = 0
+    grip_angle_deg: int = 0
+
+
+def pack_arm_done(ev: ArmDonePayload) -> bytes:
+    """Đóng gói `ArmDonePayload` thành 12 bytes `<BBhhhHBB`."""
+    return _ARM_DONE_STRUCT.pack(
+        _clamp_u8(ev.cmd_seq),
+        _clamp_u8(ev.cmd_type),
+        _clamp_i16(ev.arm_base_deg_x10),
+        _clamp_i16(ev.arm_sh_deg_x10),
+        _clamp_i16(ev.arm_el_deg_x10),
+        _clamp_u16(ev.duration_ms),
+        _clamp_u8(ev.status_flags),
+        _clamp_u8(ev.grip_angle_deg),
+    )
+
+
+def unpack_arm_done(data: bytes) -> ArmDonePayload:
+    """Giải mã 12 bytes `<BBhhhHBB` thành `ArmDonePayload`."""
+    if len(data) != _ARM_DONE_STRUCT.size:
+        raise ValueError(
+            f"MSG_ARM_DONE phải dài {_ARM_DONE_STRUCT.size} bytes, nhận {len(data)} bytes."
+        )
+    vals = _ARM_DONE_STRUCT.unpack(data)
+    return ArmDonePayload(*vals)
+
+
+def arm_done_to_dict(ev: Optional[ArmDonePayload]) -> Optional[dict[str, Any]]:
+    """Quy đổi `ArmDonePayload` sang dict JSON (độ, ms, cờ kết thúc)."""
+    if ev is None:
+        return None
+    flags = int(ev.status_flags)
+    return {
+        "cmd_seq": int(ev.cmd_seq),
+        "cmd_type": int(ev.cmd_type),
+        "arm_base_deg": round(float(ev.arm_base_deg_x10) / 10.0, 1),
+        "arm_sh_deg": round(float(ev.arm_sh_deg_x10) / 10.0, 1),
+        "arm_el_deg": round(float(ev.arm_el_deg_x10) / 10.0, 1),
+        "duration_ms": int(ev.duration_ms),
+        "status_flags": flags,
+        "grip_angle_deg": int(ev.grip_angle_deg),
+        "ok": bool(flags & int(ArmDoneFlags.OK)),
+        "homed": bool(flags & int(ArmDoneFlags.HOMED)),
+        "limit_hit": bool(flags & int(ArmDoneFlags.LIMIT_HIT)),
+        "timeout": bool(flags & int(ArmDoneFlags.TIMEOUT)),
+        "aborted": bool(flags & int(ArmDoneFlags.ABORTED)),
+        "grip_relaxed": bool(flags & int(ArmDoneFlags.GRIP_RELAXED)),
+    }
+
+
 def pack_cmd_arm_home(action: int = 0) -> bytes:
     """Đóng gói lệnh `0x43 CMD_ARM_HOME` (1 byte `<B`)."""
     return _CMD_ARM_HOME_STRUCT.pack(_clamp_u8(action))
+
+
+def pack_cmd_arm_linear(
+    delta_r_mm: float,
+    delta_z_mm: float,
+    speed_mm_s: int = 80,
+    step_mm: int = 4,
+    flags: int = 0,
+) -> bytes:
+    """Đóng gói lệnh `0x44 CMD_ARM_LINEAR` (8 bytes `<hhHBB`, khóa cứng `Base`)."""
+    dr_x10 = max(-2000, min(2000, int(round(float(delta_r_mm) * 10.0))))
+    dz_x10 = max(-2000, min(2000, int(round(float(delta_z_mm) * 10.0))))
+    spd = 0 if int(speed_mm_s) <= 0 else max(20, min(250, int(round(float(speed_mm_s)))))
+    stp = 0 if int(step_mm) <= 0 else max(2, min(20, int(round(float(step_mm)))))
+    return _CMD_ARM_LINEAR_STRUCT.pack(dr_x10, dz_x10, spd, stp, _clamp_u8(flags))
 
 
 class UartHealthReporter:
@@ -620,6 +795,8 @@ class UartHealthReporter:
         self._lock = threading.Lock()
         self._tx_lock = threading.Lock()
         self._ack_cond = threading.Condition(self._lock)
+        self._step_cond = threading.Condition(self._lock)
+        self._arm_done_cond = threading.Condition(self._lock)
         self._stop_event = threading.Event()
         self._wake_event = threading.Event()
         self._thread: Optional[threading.Thread] = None
@@ -635,6 +812,12 @@ class UartHealthReporter:
         self._esp_telemetry: Optional[EspTelemetryPayload] = None
         self._latest_imu_odom: Optional[ImuOdomPayload] = None
         self._latest_net_status: Optional[EspNetStatusPayload] = None
+        self._latest_step_done: Optional[StepDonePayload] = None
+        self._step_done_counter: int = 0
+        self._latest_arm_done: Optional[ArmDonePayload] = None
+        self._arm_done_counter: int = 0
+        self._arm_busy_seen_true_since_cmd: bool = False
+        self._arm_idle_consec_count: int = 0
         self._drive_config: dict[str, Any] = {
             "cruise_speed_mm_s": DEFAULT_CRUISE_SPEED_MM_S,
             "max_pwm_pct": MAX_SAFE_PWM_PCT,
@@ -669,6 +852,10 @@ class UartHealthReporter:
         self._wake_event.set()
         with self._ack_cond:
             self._ack_cond.notify_all()
+        with self._step_cond:
+            self._step_cond.notify_all()
+        with self._arm_done_cond:
+            self._arm_done_cond.notify_all()
         if self._thread is not None:
             self._thread.join(timeout=2.0)
             self._thread = None
@@ -941,6 +1128,229 @@ class UartHealthReporter:
             "uart_result": res,
         }
 
+    def execute_motion_stereo_step(
+        self,
+        dist_mm: int = 150,
+        speed_mm_s: int = 100,
+        timeout_s: float = 5.0,
+    ) -> dict[str, Any]:
+        """Gửi lệnh nhích TIẾN (+ΔY) phục vụ Motion-Stereo và chờ gói `0x24 MSG_STEP_DONE`."""
+        step_dist = max(20, min(400, int(round(float(dist_mm)))))
+        step_speed = max(30, min(200, abs(int(round(float(speed_mm_s))))))
+        with self._lock:
+            prev_count = self._step_done_counter
+
+        payload = pack_cmd_drive(
+            speed_mm_s=step_speed,
+            max_dist_mm=step_dist,
+            mode=int(DriveMode.DRIVE_STEP_DIST),
+            flags=int(DriveFlags.HEADING_HOLD),
+        )
+        cmd_res = self.send_command(
+            int(MsgType.CMD_DRIVE),
+            payload,
+            wait_ack=True,
+            timeout_s=0.15,
+            retries=3,
+        )
+        if not cmd_res.get("ok"):
+            return {
+                "ok": False,
+                "step_done": None,
+                "cmd_result": cmd_res,
+                "error": cmd_res.get("error") or "Gửi lệnh DRIVE_STEP_DIST thất bại.",
+            }
+
+        expected_seq = int(cmd_res["seq"]) & 0xFF
+        deadline = time.monotonic() + max(0.5, float(timeout_s))
+        matched: Optional[StepDonePayload] = None
+        with self._step_cond:
+            while not self._stop_event.is_set():
+                if (
+                    self._step_done_counter != prev_count
+                    and self._latest_step_done is not None
+                    and int(self._latest_step_done.cmd_seq) == expected_seq
+                ):
+                    matched = self._latest_step_done
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    break
+                self._step_cond.wait(timeout=remaining)
+
+        if matched is None:
+            return {
+                "ok": False,
+                "step_done": None,
+                "cmd_result": cmd_res,
+                "error": f"Timeout ({timeout_s:.1f}s) chờ MSG_STEP_DONE cho seq={expected_seq}.",
+            }
+        return {
+            "ok": True,
+            "step_done": matched,
+            "step_done_dict": step_done_to_dict(matched),
+            "cmd_result": cmd_res,
+            "error": None,
+        }
+
+    def execute_arm_command_and_wait(
+        self,
+        msg_type: int,
+        payload: bytes,
+        timeout_s: Optional[float] = None,
+        retries: int = 3,
+    ) -> dict[str, Any]:
+        """Gửi lệnh cánh tay/kẹp (`0x40/0x41/0x43/0x44`) và chờ `0x25 MSG_ARM_DONE`.
+
+        Có fallback theo `0x22 MSG_IMU_ODOM.flags` (`ARM_BUSY`: `1 -> 0` hoặc `0` 2 gói liên tiếp
+        sau tối thiểu `0.25s`) phòng trường hợp rớt gói `0x25`.
+        """
+        mt = int(msg_type)
+        if timeout_s is None:
+            if mt == int(MsgType.CMD_ARM_HOME):
+                timeout_s = 22.0
+            elif mt == int(MsgType.CMD_ARM_LINEAR):
+                timeout_s = 5.0
+            elif mt == int(MsgType.CMD_GRIPPER):
+                act = payload[0] if payload else 0
+                timeout_s = 4.0 if act == int(GripperAction.CLOSE_AND_LIFT_25MM) else 2.0
+            else:
+                timeout_s = 6.0
+
+        with self._lock:
+            prev_counter = self._arm_done_counter
+            self._arm_busy_seen_true_since_cmd = False
+            self._arm_idle_consec_count = 0
+
+        cmd_res = self.send_command(mt, payload, wait_ack=True, timeout_s=0.15, retries=retries)
+        if not cmd_res.get("ok"):
+            return {
+                "ok": False,
+                "arm_done": None,
+                "arm_done_dict": None,
+                "via_fallback": False,
+                "cmd_result": cmd_res,
+                "error": cmd_res.get("error") or f"Gửi lệnh tay 0x{mt:02X} thất bại.",
+            }
+
+        expected_seq = int(cmd_res["seq"]) & 0xFF
+        sent_at = time.monotonic()
+        deadline = sent_at + max(0.3, float(timeout_s))
+        matched: Optional[ArmDonePayload] = None
+        via_fallback = False
+
+        with self._arm_done_cond:
+            while not self._stop_event.is_set():
+                if (
+                    self._arm_done_counter != prev_counter
+                    and self._latest_arm_done is not None
+                    and int(self._latest_arm_done.cmd_seq) == expected_seq
+                    and int(self._latest_arm_done.cmd_type) == mt
+                ):
+                    matched = self._latest_arm_done
+                    break
+                if (time.monotonic() - sent_at) >= 0.25 and (
+                    (self._arm_busy_seen_true_since_cmd and self._latest_imu_odom is not None and not (int(self._latest_imu_odom.flags) & int(ImuOdomFlags.ARM_BUSY)))
+                    or self._arm_idle_consec_count >= 2
+                ):
+                    via_fallback = True
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0.0:
+                    break
+                self._arm_done_cond.wait(timeout=remaining)
+
+        if matched is not None:
+            flags = int(matched.status_flags)
+            ok = bool(flags & int(ArmDoneFlags.OK)) and not bool(flags & int(ArmDoneFlags.ABORTED))
+            return {
+                "ok": ok,
+                "arm_done": matched,
+                "arm_done_dict": arm_done_to_dict(matched),
+                "via_fallback": False,
+                "cmd_result": cmd_res,
+                "error": None if ok else f"Lệnh 0x{mt:02X} kết thúc với cờ lỗi 0x{flags:02X}.",
+            }
+        if via_fallback:
+            return {
+                "ok": True,
+                "arm_done": None,
+                "arm_done_dict": None,
+                "via_fallback": True,
+                "cmd_result": cmd_res,
+                "error": None,
+            }
+        return {
+            "ok": False,
+            "arm_done": None,
+            "arm_done_dict": None,
+            "via_fallback": False,
+            "cmd_result": cmd_res,
+            "error": f"Timeout ({timeout_s:.1f}s) chờ MSG_ARM_DONE cho cmd=0x{mt:02X}, seq={expected_seq}.",
+        }
+
+    def send_cmd_arm_linear(
+        self,
+        delta_r_mm: float,
+        delta_z_mm: float,
+        speed_mm_s: int = 80,
+        step_mm: int = 4,
+        flags: int = 0,
+        timeout_s: float = 5.0,
+    ) -> dict[str, Any]:
+        """Gửi `0x44 CMD_ARM_LINEAR` (khóa cứng Base) và chờ hoàn tất."""
+        payload = pack_cmd_arm_linear(delta_r_mm, delta_z_mm, speed_mm_s, step_mm, flags)
+        return self.execute_arm_command_and_wait(
+            int(MsgType.CMD_ARM_LINEAR), payload, timeout_s=timeout_s
+        )
+
+    def send_cmd_arm_move(
+        self,
+        base_deg: float,
+        sh_deg: float,
+        el_deg: float,
+        speed_pct: int = 60,
+        timeout_s: float = 6.0,
+    ) -> dict[str, Any]:
+        """Gửi `0x40 CMD_ARM_MOVE` và chờ hoàn tất."""
+        payload = pack_cmd_arm_move(
+            int(round(base_deg * 10.0)),
+            int(round(sh_deg * 10.0)),
+            int(round(el_deg * 10.0)),
+            speed_pct=speed_pct,
+        )
+        return self.execute_arm_command_and_wait(
+            int(MsgType.CMD_ARM_MOVE), payload, timeout_s=timeout_s
+        )
+
+    def send_cmd_gripper(
+        self,
+        action: int,
+        angle_deg: int = 0,
+        timeout_s: Optional[float] = None,
+    ) -> dict[str, Any]:
+        """Gửi `0x41 CMD_GRIPPER` và chờ hoàn tất."""
+        payload = pack_cmd_gripper(action, angle_deg)
+        return self.execute_arm_command_and_wait(
+            int(MsgType.CMD_GRIPPER), payload, timeout_s=timeout_s
+        )
+
+    def send_cmd_arm_home(
+        self,
+        action: int = int(ArmHomeAction.HOME_ALL_AND_FOLD),
+        timeout_s: float = 22.0,
+    ) -> dict[str, Any]:
+        """Gửi `0x43 CMD_ARM_HOME` và chờ hoàn tất (gồm cả pha `FOLDING`)."""
+        payload = pack_cmd_arm_home(action)
+        return self.execute_arm_command_and_wait(
+            int(MsgType.CMD_ARM_HOME), payload, timeout_s=timeout_s
+        )
+
+    def send_stop_arm_only(self) -> dict[str, Any]:
+        """Gửi `0x31 CMD_STOP(STOP_ARM_ONLY=3)` — giữ phanh tĩnh stepper, không dừng xe."""
+        payload = pack_cmd_stop(reason=int(StopReason.STOP_ARM_ONLY))
+        return self.send_command(int(MsgType.CMD_STOP), payload, wait_ack=True, timeout_s=0.15, retries=2)
+
     def process_rx_bytes(self, data: bytes, now: Optional[float] = None) -> int:
         """Giải mã dữ liệu nhận từ ESP32-S3, cập nhật telemetry/IMU/ACK và trả về số gói hợp lệ."""
         ts = time.monotonic() if now is None else now
@@ -959,9 +1369,24 @@ class UartHealthReporter:
                 if msg_type == int(MsgType.MSG_ESP_TELEMETRY) and len(payload) == _ESP_TELEMETRY_STRUCT.size:
                     self._esp_telemetry = unpack_esp_telemetry(payload)
                 elif msg_type == int(MsgType.MSG_IMU_ODOM) and len(payload) == _IMU_ODOM_STRUCT.size:
-                    self._latest_imu_odom = unpack_imu_odom(payload)
+                    odom = unpack_imu_odom(payload)
+                    self._latest_imu_odom = odom
+                    if int(odom.flags) & int(ImuOdomFlags.ARM_BUSY):
+                        self._arm_busy_seen_true_since_cmd = True
+                        self._arm_idle_consec_count = 0
+                    else:
+                        self._arm_idle_consec_count += 1
+                    self._arm_done_cond.notify_all()
                 elif msg_type == int(MsgType.MSG_NET_STATUS) and len(payload) == _NET_STATUS_STRUCT.size:
                     self._latest_net_status = unpack_esp_net_status(payload)
+                elif msg_type == int(MsgType.MSG_STEP_DONE) and len(payload) == _STEP_DONE_STRUCT.size:
+                    self._latest_step_done = unpack_step_done(payload)
+                    self._step_done_counter += 1
+                    self._step_cond.notify_all()
+                elif msg_type == int(MsgType.MSG_ARM_DONE) and len(payload) == _ARM_DONE_STRUCT.size:
+                    self._latest_arm_done = unpack_arm_done(payload)
+                    self._arm_done_counter += 1
+                    self._arm_done_cond.notify_all()
                 elif msg_type == int(MsgType.MSG_ACK) and len(payload) == _ACK_STRUCT.size:
                     ack_seq, ack_msg_type = _ACK_STRUCT.unpack(payload)
                     self._ack_results[ack_seq] = (True, ack_msg_type)
@@ -1069,10 +1494,14 @@ class UartHealthReporter:
                 telem_dict = asdict(self._esp_telemetry) if self._esp_telemetry is not None else None
                 imu_dict = imu_odom_to_dict(self._latest_imu_odom)
                 net_dict = esp_net_status_to_dict(self._latest_net_status)
+                step_dict = step_done_to_dict(self._latest_step_done)
+                arm_done_dict = arm_done_to_dict(self._latest_arm_done)
             else:
                 telem_dict = None
                 imu_dict = None
                 net_dict = None
+                step_dict = None
+                arm_done_dict = None
             return {
                 "pyserial_available": serial is not None,
                 "port": self.port,
@@ -1090,6 +1519,8 @@ class UartHealthReporter:
                 "esp_telemetry": telem_dict,
                 "imu_odom": imu_dict,
                 "esp_net": net_dict,
+                "latest_step_done": step_dict,
+                "latest_arm_done": arm_done_dict,
                 "drive_config": dict(self._drive_config),
                 "drive_config_synced": not self._drive_cfg_dirty,
             }

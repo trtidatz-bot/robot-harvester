@@ -246,6 +246,96 @@
     <div id="aruco-msg" class="ctrl-msg">Đang tải cấu hình ArUco từ RPi...</div>
   </div>
 
+  <div class="panel full-panel">
+    <div class="panel-head">
+      <span>Vị trí Camera Logitech &amp; Pipeline Quét Trái (YOLO + OpenCV + Motion-Stereo)</span>
+      <span id="b-pose-badge" class="badge ok">Z=425 mm | Pitch=18.0&deg;</span>
+    </div>
+    <div class="aruco-box" style="margin-bottom:8px;">
+      <div class="form-row-4">
+        <label class="field">
+          <span>Độ cao Z_cam (mm, 150..850)</span>
+          <input id="p-z" type="number" min="150" max="850" step="5" value="425" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Lệch ngang X_cam (mm)</span>
+          <input id="p-x" type="number" min="-250" max="250" step="5" value="0" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Dọc xe Y_cam (mm)</span>
+          <input id="p-y" type="number" min="-250" max="300" step="5" value="155" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Góc ngẩng Pitch (&deg;)</span>
+          <input id="p-pitch" type="number" min="-30" max="60" step="0.5" value="18" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Roll (&deg;)</span>
+          <input id="p-roll" type="number" min="-30" max="30" step="0.5" value="0" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Yaw (&deg;)</span>
+          <input id="p-yaw" type="number" min="-30" max="30" step="0.5" value="0" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Xoay khung (Portrait)</span>
+          <select id="p-rot" data-standby-ctrl="1" data-pose-input="1">
+            <option value="none">none (ngang)</option>
+            <option value="90_ccw">90_ccw (dọc)</option>
+            <option value="90_cw">90_cw (dọc)</option>
+            <option value="180">180</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Bước Stereo &Delta;Y (mm)</span>
+          <input id="p-step" type="number" min="80" max="220" step="10" value="150" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Số điểm dừng</span>
+          <select id="p-stops" data-standby-ctrl="1" data-pose-input="1">
+            <option value="3">3 điểm (-150 &rarr; 0 &rarr; +150)</option>
+            <option value="2">2 điểm (0 &rarr; +150)</option>
+          </select>
+        </label>
+        <label class="field">
+          <span>Burst khung hình</span>
+          <input id="p-burst" type="number" min="1" max="5" step="1" value="2" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Khoảng nghỉ Burst (ms)</span>
+          <input id="p-burst-ms" type="number" min="100" max="600" step="25" value="350" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>YOLO Conf (0.15..0.95)</span>
+          <input id="p-conf" type="number" min="0.15" max="0.95" step="0.05" value="0.45" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+      </div>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="saveCameraPose()">Lưu &amp; Áp dụng Vị trí Camera</button>
+      <button type="button" class="btn btn-warn" data-standby-ctrl="1" onclick="resetCameraPoseDefaults()">Khôi phục mặc định (Z=425 mm)</button>
+      <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="triggerFruitScan('single')">Quét thử 1 góc (1080p)</button>
+      <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="triggerFruitScan('stereo_3pt')">Quét Motion-Stereo 3 điểm</button>
+    </div>
+    <div id="pose-msg" class="ctrl-msg">Đang tải vị trí camera động từ RPi...</div>
+    <div id="scan-result-box" class="status-strip" style="margin-top:8px;">Chưa có dữ liệu quét trái 3D.</div>
+  </div>
+
+  <div class="panel full-panel">
+    <div class="panel-head">
+      <span>FSM Look-then-Move, Homing sẵn (STANDBY) &amp; Thu thập Dataset (RAM /tmp)</span>
+      <span id="b-fsm-badge" class="badge ok">READY</span>
+    </div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="triggerArmHome()">Homing 3&times; KW12-3 + Gập (-90&deg;)</button>
+      <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="captureDataset('cam1', 'A1_tree_fruits')">Chụp Cam1 (A1 Trái)</button>
+      <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="captureDataset('cam1', 'A3_hard_negatives')">Chụp Cam1 (A3 Negative)</button>
+      <button type="button" class="btn btn-warn" data-standby-ctrl="1" onclick="captureDataset('cam2', 'C_cam2_ov5647')">Chụp Cam2 (OV5647)</button>
+      <a class="btn" href="/api/dataset/download.zip" download>Tải Dataset (.zip)</a>
+    </div>
+    <div id="fsm-status-msg" class="ctrl-msg">Trạng thái FSM: READY &bull; Chưa chụp ảnh dataset nào trên RAM.</div>
+  </div>
+
   <div class="panel-grid">
     <div class="panel">
       <div class="panel-head">
@@ -314,6 +404,8 @@
     <a href="/api/status" target="_blank">/api/status</a> &bull;
     <a href="/api/sensors" target="_blank">/api/sensors</a> &bull;
     <a href="/api/aruco/config" target="_blank">/api/aruco/config</a> &bull;
+    <a href="/api/camera/pose" target="_blank">/api/camera/pose</a> &bull;
+    <a href="/api/scan/latest" target="_blank">/api/scan/latest</a> &bull;
     <a href="/api/targets" target="_blank">/api/targets</a> &bull;
     <a href="/api/aruco" target="_blank">/api/aruco</a> &bull;
     <a href="/api/tree" target="_blank">/api/tree</a> &bull;
@@ -328,6 +420,7 @@
   <script>
     let inputsDirty = false;
     let arucoInputsDirty = false;
+    let poseInputsDirty = false;
     let arucoDictsLoaded = false;
     let imuState = {
       curRoll: 0, curPitch: 0, curYaw: 0,
@@ -343,6 +436,132 @@
       el.addEventListener("input", function() { arucoInputsDirty = true; });
       el.addEventListener("change", function() { arucoInputsDirty = true; });
     });
+    document.querySelectorAll("[data-pose-input='1']").forEach(function(el) {
+      el.addEventListener("input", function() { poseInputsDirty = true; });
+      el.addEventListener("change", function() { poseInputsDirty = true; });
+    });
+
+    function fillCameraPoseForm(cfg) {
+      if (!cfg) return;
+      if (cfg.z_mm != null) document.getElementById("p-z").value = cfg.z_mm;
+      if (cfg.x_mm != null) document.getElementById("p-x").value = cfg.x_mm;
+      if (cfg.y_mm != null) document.getElementById("p-y").value = cfg.y_mm;
+      if (cfg.pitch_deg != null) document.getElementById("p-pitch").value = cfg.pitch_deg;
+      if (cfg.roll_deg != null) document.getElementById("p-roll").value = cfg.roll_deg;
+      if (cfg.yaw_deg != null) document.getElementById("p-yaw").value = cfg.yaw_deg;
+      if (cfg.portrait_rotation) document.getElementById("p-rot").value = cfg.portrait_rotation;
+      if (cfg.stereo_step_mm != null) document.getElementById("p-step").value = cfg.stereo_step_mm;
+      if (cfg.stereo_num_stops != null) document.getElementById("p-stops").value = String(cfg.stereo_num_stops);
+      if (cfg.burst_frames != null) document.getElementById("p-burst").value = cfg.burst_frames;
+      if (cfg.burst_interval_ms != null) document.getElementById("p-burst-ms").value = cfg.burst_interval_ms;
+      if (cfg.yolo_conf != null) document.getElementById("p-conf").value = cfg.yolo_conf;
+      document.getElementById("b-pose-badge").textContent =
+        "Z=" + Number(cfg.z_mm ?? 425).toFixed(0) + " mm | Pitch=" + Number(cfg.pitch_deg ?? 18).toFixed(1) + "\u00B0";
+    }
+
+    async function loadCameraPose(force) {
+      try {
+        const res = await fetch("/api/camera/pose", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.config && (force || !poseInputsDirty)) {
+          fillCameraPoseForm(data.config);
+          poseInputsDirty = false;
+        }
+        if (document.getElementById("pose-msg").textContent.startsWith("Đang tải")) {
+          setMsg("pose-msg", "Sẵn sàng hiệu chỉnh độ cao Z_cam & Motion-Stereo (lưu vào camera_pose_config.json).", "");
+        }
+      } catch (e) {
+        setMsg("pose-msg", "Không đọc được /api/camera/pose: " + e, "err");
+      }
+    }
+
+    async function saveCameraPose() {
+      const payload = {
+        z_mm: Number(document.getElementById("p-z").value),
+        x_mm: Number(document.getElementById("p-x").value),
+        y_mm: Number(document.getElementById("p-y").value),
+        pitch_deg: Number(document.getElementById("p-pitch").value),
+        roll_deg: Number(document.getElementById("p-roll").value),
+        yaw_deg: Number(document.getElementById("p-yaw").value),
+        portrait_rotation: document.getElementById("p-rot").value,
+        stereo_step_mm: Number(document.getElementById("p-step").value),
+        stereo_num_stops: Number(document.getElementById("p-stops").value),
+        burst_frames: Number(document.getElementById("p-burst").value),
+        burst_interval_ms: Number(document.getElementById("p-burst-ms").value),
+        yolo_conf: Number(document.getElementById("p-conf").value)
+      };
+      try {
+        const res = await fetch("/api/camera/pose", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("pose-msg", "Lỗi (" + res.status + "): " + (data.error || "Không hợp lệ."), "err");
+          return;
+        }
+        poseInputsDirty = false;
+        fillCameraPoseForm(data.config);
+        setMsg("pose-msg", data.message || "Đã lưu & áp dụng vị trí camera.", "ok");
+      } catch (e) {
+        setMsg("pose-msg", "Lỗi lưu vị trí camera: " + e, "err");
+      }
+    }
+
+    async function resetCameraPoseDefaults() {
+      try {
+        const res = await fetch("/api/camera/pose", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reset_defaults: true })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("pose-msg", "Từ chối (" + res.status + "): " + (data.error || "ERR"), "err");
+          return;
+        }
+        poseInputsDirty = false;
+        fillCameraPoseForm(data.config);
+        setMsg("pose-msg", data.message || "Đã khôi phục vị trí camera mặc định.", "ok");
+      } catch (e) {
+        setMsg("pose-msg", "Lỗi khôi phục mặc định: " + e, "err");
+      }
+    }
+
+    function renderScanResult(data) {
+      const box = document.getElementById("scan-result-box");
+      if (!box) return;
+      const targets = (data && data.targets) || [];
+      if (targets.length === 0) {
+        box.textContent = "Chưa phát hiện trái 3D (" + (data && data.mode ? data.mode : "none") + ", backend: " + (data && data.yolo_backend ? data.yolo_backend : "none") + ").";
+        return;
+      }
+      const lines = targets.map(function(t) {
+        const p = t.aim_arm_mm || t.fruit_arm_mm || [0, 0, 0];
+        return "#" + t.pick_order + " " + t.fruit_class + " [" + t.depth_source + "]" +
+          (t.marker_id != null ? " ID:" + t.marker_id : "") +
+          " XYZ_arm=(" + Number(p[0]).toFixed(0) + "," + Number(p[1]).toFixed(0) + "," + Number(p[2]).toFixed(0) + ")mm" +
+          " IK:" + (t.in_workspace ? "OK" : "OUT") +
+          " Detach:" + (t.detach_reachable ? "OK" : "LIM");
+      });
+      box.textContent = "[" + (data.mode || "scan") + " | " + targets.length + " trái | " + (data.yolo_backend || "fallback") + "] " + lines.join("  |  ");
+    }
+
+    async function triggerFruitScan(mode) {
+      setMsg("pose-msg", "Đang chạy quét trái (" + mode + ")...", "");
+      try {
+        const res = await fetch("/api/scan/trigger", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: mode })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("pose-msg", "Quét lỗi (" + res.status + "): " + (data.error || "ERR"), "err");
+          return;
+        }
+        renderScanResult(data);
+        setMsg("pose-msg", "Hoàn tất quét (" + data.mode + "): " + data.targets_count + " mục tiêu 3D.", "ok");
+      } catch (e) {
+        setMsg("pose-msg", "Lỗi gọi /api/scan/trigger: " + e, "err");
+      }
+    }
 
     function setMsg(id, text, kind) {
       const el = document.getElementById(id);
@@ -801,14 +1020,66 @@
       }
     }
 
+    async function pollFsmStatus() {
+      try {
+        const res = await fetch("/api/fsm/status", { cache: "no-store" });
+        if (!res.ok) return;
+        const f = await res.json();
+        const badge = document.getElementById("b-fsm-badge");
+        if (badge) badge.textContent = f.fsm_state || "READY";
+        const msg = document.getElementById("fsm-status-msg");
+        if (msg && !msg.dataset.sticky) {
+          msg.textContent =
+            "FSM: " + (f.fsm_state || "READY") +
+            " | t=" + (f.elapsed_s ?? 0) + "s" +
+            " | Hái: " + (f.picked_count ?? 0) +
+            " | Giao: " + (f.delivered_count ?? 0) +
+            " | Cây: [" + (f.trees_visited || []).join(",") + "]";
+        }
+      } catch (_e) {}
+    }
+
+    async function triggerArmHome() {
+      const msg = document.getElementById("fsm-status-msg");
+      if (msg) { msg.dataset.sticky = "1"; msg.textContent = "Đang chạy Homing 3x KW12-3 + gập về -90°..."; }
+      try {
+        const res = await fetch("/api/arm/home", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: 0 })
+        });
+        const data = await res.json();
+        if (msg) msg.textContent = res.ok ? "Homing hoàn tất về SAFE_FOLD (-90°, 100°, -40°)." : ("Lỗi Homing (" + res.status + "): " + (data.error || "ERR"));
+      } catch (e) {
+        if (msg) msg.textContent = "Lỗi gọi /api/arm/home: " + e;
+      }
+      setTimeout(() => { if (msg) delete msg.dataset.sticky; }, 4000);
+    }
+
+    async function captureDataset(cam, category) {
+      const msg = document.getElementById("fsm-status-msg");
+      if (msg) { msg.dataset.sticky = "1"; msg.textContent = "Đang chụp ảnh " + cam + " (" + category + ") lưu RAM /tmp..."; }
+      try {
+        const res = await fetch("/api/dataset/capture", {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cam, category })
+        });
+        const data = await res.json();
+        if (msg) msg.textContent = res.ok ? ("Đã lưu " + data.file + " (tổng " + data.total_images + " ảnh trên RAM /tmp).") : ("Lỗi chụp (" + res.status + "): " + (data.error || "ERR"));
+      } catch (e) {
+        if (msg) msg.textContent = "Lỗi gọi /api/dataset/capture: " + e;
+      }
+      setTimeout(() => { if (msg) delete msg.dataset.sticky; }, 4000);
+    }
+
     loadArucoConfig(false);
+    loadCameraPose(false);
     pollStatus();
     pollSensors();
     pollGitStatus();
+    pollFsmStatus();
     requestAnimationFrame(renderImu3D);
     setInterval(pollStatus, 1000);
     setInterval(pollSensors, 200);
     setInterval(pollGitStatus, 15000);
+    setInterval(pollFsmStatus, 1500);
   </script>
 </body>
 </html>

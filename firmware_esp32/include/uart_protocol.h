@@ -24,12 +24,15 @@ enum MsgType : uint8_t {
   MSG_ESP_TELEMETRY = 0x21,
   MSG_IMU_ODOM      = 0x22,
   MSG_NET_STATUS    = 0x23,
+  MSG_STEP_DONE     = 0x24,
+  MSG_ARM_DONE      = 0x25,
   CMD_DRIVE         = 0x30,
   CMD_STOP          = 0x31,
   CMD_SET_SPEED_CFG = 0x32,
   CMD_ARM_MOVE      = 0x40,
   CMD_GRIPPER       = 0x41,
-  CMD_ARM_HOME      = 0x43
+  CMD_ARM_HOME      = 0x43,
+  CMD_ARM_LINEAR    = 0x44
 };
 
 enum NackErrCode : uint8_t {
@@ -41,10 +44,32 @@ enum NackErrCode : uint8_t {
 };
 
 enum ImuOdomFlags : uint8_t {
-  IMU_OK        = 0x01,
-  IN_CURVE_180  = 0x02,
-  ESTOP_LATCHED = 0x04,
-  DRIVE_ACTIVE  = 0x08
+  IMU_OK         = 0x01,
+  IN_CURVE_180   = 0x02,
+  ESTOP_LATCHED  = 0x04,
+  DRIVE_ACTIVE   = 0x08,
+  DRIVE_SETTLED  = 0x10,
+  SLIP_SKEW_WARN = 0x20,
+  ARM_BUSY       = 0x40,
+  ARM_HOMED      = 0x80
+};
+
+enum ArmDoneFlags : uint8_t {
+  ARM_DONE_NONE         = 0x00,
+  ARM_DONE_OK           = 0x01,
+  ARM_DONE_HOMED        = 0x02,
+  ARM_DONE_LIMIT_HIT    = 0x04,
+  ARM_DONE_TIMEOUT      = 0x08,
+  ARM_DONE_ABORTED      = 0x10,
+  ARM_DONE_GRIP_RELAXED = 0x20
+};
+
+enum StepDoneFlags : uint8_t {
+  STEP_FLAG_NONE           = 0x00,
+  STEP_FLAG_SETTLED        = 0x01,
+  STEP_FLAG_SLIP_SKEW_WARN = 0x02,
+  STEP_FLAG_GYRO_BIAS_OK   = 0x04,
+  STEP_FLAG_TIMEOUT_STOP   = 0x08
 };
 
 enum DriveMode : uint8_t {
@@ -52,23 +77,27 @@ enum DriveMode : uint8_t {
   DRIVE_CRUISE_PID = 1,
   DRIVE_SLOW_TREE  = 2,
   DRIVE_TEST_FWD   = 3,
-  DRIVE_TEST_REV   = 4
+  DRIVE_TEST_REV   = 4,
+  DRIVE_STEP_DIST  = 5
 };
 
 enum DriveFlags : uint8_t {
-  DRIVE_FLAG_USE_IMU_CURVE_DIFF = 0x01
+  DRIVE_FLAG_USE_IMU_CURVE_DIFF = 0x01,
+  DRIVE_FLAG_HEADING_HOLD       = 0x02
 };
 
 enum StopReason : uint8_t {
   STOP_NORMAL      = 0,
   STOP_SOFT_ESTOP  = 1,
-  STOP_CLEAR_ESTOP = 2
+  STOP_CLEAR_ESTOP = 2,
+  STOP_ARM_ONLY    = 3
 };
 
 enum GripperAction : uint8_t {
   GRIP_OPEN               = 0,
   GRIP_CLOSE              = 1,
-  GRIP_CLOSE_AND_LIFT_25MM = 2
+  GRIP_CLOSE_AND_LIFT_25MM = 2,
+  GRIP_CLOSE_SOFT_RELAX   = 3
 };
 
 enum ArmHomeAction : uint8_t {
@@ -202,6 +231,32 @@ struct EspNetStatusPayload {
 };
 static_assert(sizeof(EspNetStatusPayload) == 10, "EspNetStatusPayload must be 10 bytes");
 
+// 0x24 MSG_STEP_DONE (<ihhhhHBB -> 16 bytes)
+struct StepDonePayload {
+  int32_t  delta_y_mm_x10;        // Average forward distance (0.1 mm)
+  int16_t  delta_lr_diff_mm_x10;  // (delta_L - delta_R) (0.1 mm)
+  int16_t  delta_yaw_deg_x100;    // Integrated zero-bias yaw (0.01 deg)
+  int16_t  delta_pitch_deg_x10;   // Pitch change (0.1 deg)
+  int16_t  delta_roll_deg_x10;    // Roll change (0.1 deg)
+  uint16_t settle_ms;             // Settling time after stopping (ms)
+  uint8_t  cmd_seq;               // Sequence ID of matching CMD_DRIVE(DRIVE_STEP_DIST)
+  uint8_t  status_flags;          // StepDoneFlags bitmask
+};
+static_assert(sizeof(StepDonePayload) == 16, "StepDonePayload must be 16 bytes");
+
+// 0x25 MSG_ARM_DONE (<BBhhhHBB -> 12 bytes)
+struct ArmDonePayload {
+  uint8_t  cmd_seq;          // Sequence ID of matching arm/gripper command
+  uint8_t  cmd_type;         // MsgType (0x40/0x41/0x43/0x44)
+  int16_t  arm_base_deg_x10; // Final base angle (deg * 10)
+  int16_t  arm_sh_deg_x10;   // Final shoulder angle (deg * 10)
+  int16_t  arm_el_deg_x10;   // Final elbow angle (deg * 10)
+  uint16_t duration_ms;      // Command execution duration (ms, saturates at 65535)
+  uint8_t  status_flags;     // ArmDoneFlags bitmask
+  uint8_t  grip_angle_deg;   // Current MG996R angle (0..180 deg)
+};
+static_assert(sizeof(ArmDonePayload) == 12, "ArmDonePayload must be 12 bytes");
+
 // 0x30 CMD_DRIVE (<hHBB -> 6 bytes)
 struct CmdDrivePayload {
   int16_t  speed_mm_s;
@@ -248,6 +303,16 @@ struct CmdArmHomePayload {
   uint8_t action;
 };
 static_assert(sizeof(CmdArmHomePayload) == 1, "CmdArmHomePayload must be 1 byte");
+
+// 0x44 CMD_ARM_LINEAR (<hhHBB -> 8 bytes)
+struct CmdArmLinearPayload {
+  int16_t  delta_r_mm_x10; // Radial tip delta (0.1 mm, Base locked)
+  int16_t  delta_z_mm_x10; // Vertical tip delta (0.1 mm)
+  uint16_t speed_mm_s;     // Linear tip speed (20..250 mm/s, 0 -> 80)
+  uint8_t  step_mm;        // Interpolation step (2..20 mm, 0 -> 4)
+  uint8_t  flags;          // 0x00 = STRICT_PRECHECK
+};
+static_assert(sizeof(CmdArmLinearPayload) == 8, "CmdArmLinearPayload must be 8 bytes");
 
 #pragma pack(pop)
 

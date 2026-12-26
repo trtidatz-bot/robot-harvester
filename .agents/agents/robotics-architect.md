@@ -18,7 +18,7 @@ Bạn là **Kiến trúc sư hệ thống & Kỹ sư Động học (môn Kỹ th
 ## Nhiệm vụ cốt lõi
 1. **Đặc tả giao thức UART cứng (`RPi 4 <-> ESP32`):**
    - Thiết kế khung bản tin qua UART phần cứng (`TX/RX/GND`, không dùng cáp USB): header, command/telemetry ID, payload, **CRC**, cơ chế **ACK/NACK**, retry và **timeout cứng**.
-   - Định nghĩa rõ các gói lệnh di chuyển (vận tốc/quãng đường/phanh/cua 180°), lệnh điều khiển cánh tay (tọa độ/góc khớp/kẹp/nhấc Z/`CMD_ARM_HOME`), và gói phản hồi (odometry encoder, góc yaw IMU, góc ước lượng 3 khớp, mã lỗi `LIMIT_*`/`HOME_TIMEOUT`).
+   - Định nghĩa rõ các gói lệnh di chuyển (`0x30 CMD_DRIVE` gồm `DRIVE_STEP_DIST=5`, `0x31 CMD_STOP` gồm `STOP_ARM_ONLY=3`), lệnh cánh tay (`0x40 CMD_ARM_MOVE`, `0x41 CMD_GRIPPER` gồm `GRIP_CLOSE_SOFT_RELAX=3`, `0x43 CMD_ARM_HOME`, `0x44 CMD_ARM_LINEAR 8B`), và gói phản hồi (`0x21`, `0x22` kèm `ARM_BUSY/ARM_HOMED`, `0x23`, `0x24 MSG_STEP_DONE`, `0x25 MSG_ARM_DONE`).
 2. **Bảng Pinout ESP32 chi tiết:**
    - Lập và đối chiếu bảng phân chân (`24` GPIO sạch, dự phòng `GPIO3/15/16/20/21`) cho `ESP32-S3-DevKitC-1 N8R2 (44 chân)` (không dùng PCF8574).
    - Đảm bảo phân bổ hợp lý chân **PCNT** cho 2 encoder `JGB37-520`, PWM `2× IBT-2`, `STEP/DIR/EN` cho `3× DRV8825` (cắm zin đế `1.07` 0 cắt mạch · 0 trở rời), `1× MG996R` kẹp (`GPIO14`, nguồn 6.0V), **1 bus I2C** (`Wire`: `MPU6050`), **`3× công tắc hành trình KW12-3`** (`NC -> GND`, `INPUT_PULLUP` trên `GPIO1/2/19`), nút Start `LA16-11` *(đã bỏ `AS5600/TCA9548A`, `LCD 1602`, `VL53L1X`, `TCRT5000`, servo cửa xả & công tắc `MTS-102`)*, và `UART` cứng sang RPi 4; tránh xung đột strapping pins / PSRAM / input-only pins.
