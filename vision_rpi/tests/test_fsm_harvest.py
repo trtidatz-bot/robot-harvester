@@ -175,14 +175,14 @@ class TestDetectorBugfixesAndSmartBurst(unittest.TestCase):
 
         det = OnnxYoloFruitDetector()
         self.assertEqual(det.class_names, FRUIT_SAMPLE_CLASSES)
-        # Quả nhỏ 32 px ở 930 mm với diameter 31.5 mm -> KHÔNG bị drop như hằng 80 mm cũ
+        # Quả nhỏ 32 px ở 930 mm với diameter 35 mm -> KHÔNG bị drop như hằng 80 mm cũ
         calib = det._geom_helper._get_calib_for_shape(1080, 1920)
-        out = np.zeros((1, 7, 16), dtype=np.float32)
-        out[0, :, 0] = [320.0, 320.0, 22.0, 18.0, 0.90, 0.05, 0.05]
+        out = np.zeros((1, 5, 16), dtype=np.float32)
+        out[0, :, 0] = [320.0, 320.0, 22.0, 18.0, 0.90]
         b, s, c = det._decode_preds_to_boxes(out, 1080, 1130, letterbox=(gain, pad_x, pad_y))
         dets = det._boxes_to_detections(b, s, c, calib)
         self.assertEqual(len(dets), 1)
-        self.assertEqual(dets[0].fruit_color, "pumpkin")
+        self.assertEqual(dets[0].fruit_color, "fruit")
         self.assertLess(dets[0].est_z_apparent_mm, 1500.0)
 
     def test_track_roi_and_quick_verify(self) -> None:

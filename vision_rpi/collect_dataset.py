@@ -5,7 +5,7 @@ Chạy trực tiếp trên Laptop Windows (mặc định `--index 1`, `1920×108
     python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --out dataset_raw
 
 Phím tắt trong cửa sổ preview:
-    1       -> Nhóm A1_tree_fruits       (150–300 ảnh trái trên cây 3 lớp pumpkin/persimmon/mango)
+    1       -> Nhóm A1_tree_fruits       (150–300 ảnh trái trên cây 1 lớp 0: fruit gộp 4 loại trái mẫu)
     2       -> Nhóm A2_aruco_magnet_light (60–120 ảnh trái kèm ArUco 15×15 mm + khớp nam châm + đa ánh sáng)
     3       -> Nhóm A3_hard_negatives     (50–100 ảnh label rỗng: berry đỏ, tuyết, nam châm/ArUco lẻ, nền sân)
     4       -> Nhóm B_verify_3d_gt        (5–8 bộ × 3 điểm -150/0/+150 mm × 2 burst + JSON đo thước tay)
@@ -28,6 +28,8 @@ from pathlib import Path
 import cv2
 
 VISION_DIR = Path(__file__).resolve().parent
+REPO_ROOT = VISION_DIR.parent
+DEFAULT_DATASET_DIR = REPO_ROOT / "dataset_raw"
 if str(VISION_DIR) not in sys.path:
     sys.path.insert(0, str(VISION_DIR))
 
@@ -52,7 +54,7 @@ VERIFY_STOP_LABELS: tuple[str, ...] = ("stop0_minus150mm", "stop1_0mm", "stop2_p
 
 
 def write_dataset_yaml(out_dir: Path) -> Path:
-    """Sinh file `dataset_yolo.yaml` chuẩn Ultralytics cho 3 lớp trái mẫu 30–40 mm."""
+    """Sinh file `dataset_yolo.yaml` chuẩn Ultralytics cho 1 lớp `0: fruit` (gộp 4 loại trái mẫu 30–40 mm)."""
     yaml_path = out_dir / "dataset_yolo.yaml"
     names_lines = "\n".join(f"  {idx}: {cls}" for idx, cls in enumerate(FRUIT_SAMPLE_CLASSES))
     content = (
@@ -130,7 +132,7 @@ def _save_verify_template(set_dir: Path, set_id: int, rotation: str, focus: int)
         "note": "Dien toa do do thuoc tay (mm) theo he Robot Base truoc khi chay kiem chung 3D.",
         "fruits": [
             {
-                "label": "pumpkin",
+                "label": "fruit",
                 "marker_id": None,
                 "gt_robot_xyz_mm": [0.0, 0.0, 0.0],
                 "measured_height_zone": "low_350 | mid_650 | high_1050",
@@ -147,7 +149,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--height", type=int, default=STILL_RESOLUTION[1])
     parser.add_argument("--focus", type=int, default=FIXED_FOCUS_VALUE, help="Khóa focus (-1 = bỏ qua)")
     parser.add_argument("--rotate", choices=VALID_ROTATIONS, default=CAM_DEFAULT_PORTRAIT_ROTATION)
-    parser.add_argument("--out", type=str, default="dataset_raw", help="Thư mục lưu dataset")
+    parser.add_argument(
+        "--out",
+        type=str,
+        default=str(DEFAULT_DATASET_DIR),
+        help="Thư mục lưu dataset (mặc định: <repo>/dataset_raw)",
+    )
     parser.add_argument("--burst-interval", type=float, default=0.7, help="Chu kỳ Auto-Burst (giây)")
     args = parser.parse_args(argv)
 

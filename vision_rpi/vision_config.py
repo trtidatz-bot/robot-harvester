@@ -83,9 +83,16 @@ STILL_STABILIZE_FRAMES: int = 5
 # Đường kính trái mẫu (mm) — giữ hằng gốc cho tương thích ngược bộ test cũ
 FRUIT_DIAMETER_MM: float = 80.0
 
-# Thông số 3 loại trái mẫu thực tế 30–40 mm (từ khảo sát `Sa_Ban_Sample/`)
-FRUIT_SAMPLE_CLASSES: tuple[str, ...] = ("pumpkin", "persimmon", "mango")
+# Thông số trái mẫu thực tế 30–40 mm (gộp 4 loại: bí ngô, hồng, xoài, ớt chuông vàng -> 1 class `fruit`)
+FRUIT_SAMPLE_CLASSES: tuple[str, ...] = ("fruit",)
 FRUIT_CLASS_SPECS: dict[str, dict[str, float]] = {
+    "fruit": {
+        "width_mm": 35.0,
+        "height_mm": 35.0,
+        "stem_top_offset_mm": 17.5,
+        "z_aim_offset_mm": -3.0,
+    },
+    # Giữ thông số chi tiết từng loài để tương thích ngược bộ test & cấu hình cũ
     "pumpkin": {
         "width_mm": 38.0,
         "height_mm": 25.0,
@@ -102,6 +109,12 @@ FRUIT_CLASS_SPECS: dict[str, dict[str, float]] = {
         "width_mm": 28.0,
         "height_mm": 42.0,
         "stem_top_offset_mm": 21.0,
+        "z_aim_offset_mm": -3.0,
+    },
+    "bell_pepper": {
+        "width_mm": 32.0,
+        "height_mm": 40.0,
+        "stem_top_offset_mm": 20.0,
         "z_aim_offset_mm": -3.0,
     },
 }

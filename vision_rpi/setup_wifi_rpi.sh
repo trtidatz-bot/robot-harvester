@@ -5,9 +5,15 @@ set -euo pipefail
 # Robot Harvester - Quan ly profile Wi-Fi / Hotspot tren RPi 4B (Debian 13 Trixie)
 # Dung NetworkManager (nmcli) de tu dong chuyen mang & tat Wi-Fi Power Save.
 #
+# Bang do uu tien khuyen nghi (chua san 5 slot cho Hotspot dien thoai khac):
+#   100          : Hotspot chinh (TiDi)
+#   95,90,85,80,75: 5 slot chua san cho cac Hotspot dien thoai du phong
+#   60           : Wi-Fi CoLamMoiCoAn
+#   50           : Wi-Fi laptop (Thao Nguyen)
+#
 # Vi du:
 #   sudo bash vision_rpi/setup_wifi_rpi.sh --show
-#   sudo bash vision_rpi/setup_wifi_rpi.sh --ssid "Hotspot_Doi_24GHz" --pass "matkhau" --priority 100
+#   sudo bash vision_rpi/setup_wifi_rpi.sh --ssid "Hotspot_Doi_24GHz" --pass "matkhau" --priority 95
 # ==============================================================================
 
 SHOW_ONLY=false
@@ -40,6 +46,7 @@ while [[ $# -gt 0 ]]; do
       echo ""
       echo "Luu y Hotspot: Bat bang tan 2.4 GHz (iPhone: Maximize Compatibility)"
       echo "de Raspberry Pi 4B va ESP32-S3 dung chung 1 mang duy nhat."
+      echo "Bang uu tien goi y: TiDi=100 | 5 slot Hotspot=95,90,85,80,75 | CoLamMoiCoAn=60 | Laptop=50"
       exit 0
       ;;
     *)
@@ -79,10 +86,11 @@ if [[ -z "${WIFI_SSID}" ]]; then
 fi
 
 if nmcli -t -f NAME connection show | grep -Fxq "${WIFI_SSID}"; then
-  echo "[WIFI] Cap nhat profile da co: ${WIFI_SSID} (priority=${PRIORITY}, powersave=off)..."
+  echo "[WIFI] Cap nhat profile da co: ${WIFI_SSID} (priority=${PRIORITY}, retries=inf, powersave=off)..."
   nmcli connection modify "${WIFI_SSID}" \
     connection.autoconnect yes \
     connection.autoconnect-priority "${PRIORITY}" \
+    connection.autoconnect-retries 0 \
     802-11-wireless.powersave 2
   if [[ -n "${WIFI_PASS}" ]]; then
     nmcli connection modify "${WIFI_SSID}" \
@@ -90,7 +98,7 @@ if nmcli -t -f NAME connection show | grep -Fxq "${WIFI_SSID}"; then
       802-11-wireless-security.psk "${WIFI_PASS}"
   fi
 else
-  echo "[WIFI] Tao profile Wi-Fi/Hotspot moi: ${WIFI_SSID} (priority=${PRIORITY}, powersave=off)..."
+  echo "[WIFI] Tao profile Wi-Fi/Hotspot moi: ${WIFI_SSID} (priority=${PRIORITY}, retries=inf, powersave=off)..."
   if [[ -n "${WIFI_PASS}" ]]; then
     nmcli connection add \
       type wifi \
@@ -101,6 +109,7 @@ else
       wifi-sec.psk "${WIFI_PASS}" \
       connection.autoconnect yes \
       connection.autoconnect-priority "${PRIORITY}" \
+      connection.autoconnect-retries 0 \
       802-11-wireless.powersave 2
   else
     nmcli connection add \
@@ -110,6 +119,7 @@ else
       ssid "${WIFI_SSID}" \
       connection.autoconnect yes \
       connection.autoconnect-priority "${PRIORITY}" \
+      connection.autoconnect-retries 0 \
       802-11-wireless.powersave 2
   fi
 fi

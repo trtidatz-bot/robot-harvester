@@ -8,7 +8,7 @@ Kiến trúc:
    Derotation từ gói `0x24 MSG_STEP_DONE` (`ΔY 0.1 mm`, `Δyaw 0.01°`, `Δpitch/Δroll 0.1°`).
 5. Ghép cặp Hungarian (thuần NumPy, không cần SciPy) + cổng lọc Epipolar + Hình trụ tán cây +
    kích thước biểu kiến class trái + giải DLT SVD đa góc (`stereo_3v` / `stereo_2v`).
-6. Điểm ngắm Class-Aware (`pumpkin`, `persimmon`, `mango`) + kiểm tra kéo xiên tách nam châm
+6. Điểm ngắm Class-Aware (mặc định `fruit`, tương thích ngược `pumpkin`/`persimmon`/`mango`/`bell_pepper`) + kiểm tra kéo xiên tách nam châm
    + xếp hạng thứ tự hái cứng: `in_workspace -> DƯỚI -> TRÊN (Z tăng) -> NGOÀI -> TRONG (X tăng)`.
 """
 
@@ -69,7 +69,7 @@ _COLOR_CLASS_ALIASES: dict[str, str] = {
 
 
 def normalize_fruit_class(raw_name: str) -> str:
-    """Chuẩn hóa tên lớp trái về `pumpkin` / `persimmon` / `mango` (hoặc giữ nguyên)."""
+    """Chuẩn hóa tên lớp trái (mặc định `fruit`, tương thích ngược `red`/`yellow`/`orange`)."""
     key = str(raw_name).strip().lower()
     return _COLOR_CLASS_ALIASES.get(key, key)
 

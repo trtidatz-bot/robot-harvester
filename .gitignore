@@ -49,6 +49,8 @@ log/
 captures/
 dataset/
 datasets/
+dataset_raw/
+dataset_clean/
 
 # --- CAD bản nháp, media & file export nặng ---
 cad/drafts/
@@ -62,6 +64,12 @@ Inventor/OldVersions/
 vision_rpi/models/*.onnx
 vision_rpi/models/*.param
 vision_rpi/models/*.bin
+vision_rpi/models/*.pt
+vision_rpi/models/*.csv
+vision_rpi/models/*.jpg
+vision_rpi/models/*.png
+vision_rpi/models/*.svg
+runs_colab/
 
 # --- OS metadata & Cloud Sync temp ---
 .DS_Store

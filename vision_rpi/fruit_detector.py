@@ -445,7 +445,7 @@ def draw_fruits(frame: np.ndarray, detections: Sequence[FruitDetection]) -> np.n
 def refine_fruit_centroid_opencv(
     frame: np.ndarray,
     bbox_xywh: tuple[int, int, int, int],
-    fruit_class: str = "persimmon",
+    fruit_class: str = "fruit",
 ) -> tuple[tuple[float, float], float, bool]:
     """Tinh chỉnh tâm 2D & bán kính trái trong bbox YOLO bằng OpenCV (khử lóa bóng & lá xanh).
 
@@ -474,9 +474,9 @@ def refine_fruit_centroid_opencv(
     dark_mask = v_ch < 30
     fg = (~(green_mask | glare_mask | dark_mask)).astype(np.uint8) * 255
 
-    # Lọc nhẹ giữ vùng màu nóng đặc trưng cho bí ngô/hồng/xoài nếu có đủ pixel màu
+    # Lọc nhẹ giữ vùng màu nóng đặc trưng cho trái mẫu (bí ngô/hồng/xoài/ớt chuông) nếu có đủ pixel màu
     cls_lower = str(fruit_class).lower()
-    if cls_lower in ("pumpkin", "persimmon", "mango", "red", "yellow"):
+    if cls_lower in ("fruit", "pumpkin", "persimmon", "mango", "bell_pepper", "red", "yellow"):
         warm = (((h_ch <= 38) | (h_ch >= 165)) & (s_ch >= 60) & (v_ch >= 40)).astype(np.uint8) * 255
         warm_fg = cv2.bitwise_and(fg, warm)
         if int(cv2.countNonZero(warm_fg)) >= int(0.12 * roi.shape[0] * roi.shape[1]):
@@ -556,7 +556,7 @@ class OnnxYoloFruitDetector:
     """Adapter YOLO hỗ trợ đa backend (`ncnn` -> `onnxruntime` -> `cv2.dnn`) + 2-Crop ROI.
 
     Mặc định dùng `onnxruntime` FP32 (`intra_op_num_threads=4`, `imgsz=640`, letterbox `114`)
-    và class chuẩn `FRUIT_SAMPLE_CLASSES = ("pumpkin", "persimmon", "mango")`.
+    và class chuẩn `FRUIT_SAMPLE_CLASSES = ("fruit",)`.
     Chỉ nạp mạng khi truyền đường dẫn file `.onnx` / `.param` tồn tại hợp lệ trên đĩa;
     không tự tạo hoặc ghi file khi vận hành để bảo vệ thẻ MicroSD.
     """

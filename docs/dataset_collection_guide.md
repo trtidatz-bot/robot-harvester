@@ -9,17 +9,15 @@
 
 ## Chương 1. Mục tiêu, Bối cảnh Trái Mẫu `30–40 mm` & Nguyên lý Quang học
 
-### 1.1. Bối cảnh thực tế từ `Sa_Ban_Sample/`
-Khảo sát 23 ảnh và video mẫu cho thấy trái cây thật nhỏ hơn nhiều so với kích thước giả định ban đầu (`Ø80 mm`):
+### 1.1. Bối cảnh thực tế từ `Sa_Ban_Sample/` & Đợt chụp `27/12/2026`
+Khảo sát 23 ảnh/video mẫu và đợt chụp thực tế cho thấy có **4 loại trái bóng nhỏ `30–40 mm`** (ớt chuông vàng xuất hiện ít hơn nhiều) và thể lệ đồng giá `10 điểm/trái` → **CHỐT gộp 1 class duy nhất `0: fruit`** trong `dataset_yolo.yaml` (dùng `z_aim_offset_mm = -3.0 mm`):
 
-| Class ID | Tên lớp (`dataset_yolo.yaml`) | Đặc điểm hình thái | Kích thước ước lượng | Điểm ngắm `z_aim_offset_mm` |
+| Class ID (`dataset_yolo.yaml`) | Các loại trái mẫu gộp chung | Đặc điểm hình thái | Kích thước ước lượng | Điểm ngắm `z_aim_offset_mm` |
 |---:|---|---|---:|---:|
-| **`0`** | `pumpkin` | Bí ngô dẹt, có múi, vỏ cam bóng | `~38 × 25 mm` | `-4.0 mm` |
-| **`1`** | `persimmon` | Hồng vàng–cam–đỏ bóng, đài lá xanh | `~35 × 34 mm` | `-3.0 mm` |
-| **`2`** | `mango` | Xoài thuôn dài bất đối xứng, vàng | `~28 × 42 mm` | `-3.0 mm` |
+| **`0: fruit`** | `pumpkin` (bí ngô), `persimmon` (hồng), `mango` (xoài), `bell_pepper` (ớt chuông vàng) | Bí ngô dẹt cam bóng; hồng vàng–cam–đỏ có đài xanh; xoài vàng thuôn; ớt chuông vàng có múi (hiếm hơn) | `~28–42 mm` (đại diện `Ø~35 mm`) | **`-3.0 mm`** |
 
-- **Cách treo:** Mỗi trái treo bằng dây mảnh kèm **khớp nam châm hình trụ xám** và **thẻ cứng `ArUco 15×15 mm` (`DICT_4X4_100`, `ID 10–99`)** đục lỗ luồn dây. Thẻ có thể **xoay `360°` tự do** và lệch tâm động so với thân quả → KHÔNG thể dùng duy nhất `solvePnP` thẻ ArUco để định vị 3D.
-- **Nhiễu giữ nguyên trên cây:** Chùm quả **berry đỏ trang trí** (`8–12 mm`) và bông tuyết trắng trên cành thông sẽ giữ nguyên khi thi đấu (chỉ thùng nền đỏ/vàng phía sau là đồ bố trí tạm).
+- **Cách treo:** Mỗi trái treo bằng dây xanh cứng mảnh kèm **khớp nam châm hình trụ** và **thẻ cứng `ArUco 15×15 mm` (`DICT_4X4_100`, `ID 10–99`)**. Thẻ có thể **xoay `360°` tự do** và lệch tâm động so với thân quả → KHÔNG thể dùng duy nhất `solvePnP` thẻ ArUco để định vị 3D.
+- **Nhiễu giữ nguyên trên cây (KHÔNG tính là trái hái):** Chùm quả **cherry / berry đỏ trang trí** (`8–12 mm`) gắn chết lên cành và bông tuyết trắng sẽ giữ nguyên khi thi đấu → **TUYỆT ĐỐI KHÔNG gán nhãn** (để file `.txt` rỗng trong `A3_hard_negatives`).
 
 ### 1.2. Vì sao BẮT BUỘC xoay dọc Camera `Portrait (90_cw)` & giữ `imgsz = 640`?
 Tại độ cao camera **`Z_cam = 425 mm`** (dải thiết kế `400–450 mm`), góc ngẩng **`pitch = +18°`**, khoảng cách từ ray tới tán cây `X = 330..650 mm`:
@@ -53,7 +51,7 @@ flowchart LR
 - [ ] **2. Xoay dọc thân camera theo đúng chiều `90_cw` đã chốt:** nhìn thẳng vào mặt ống kính thấy chữ **`logitech` ở TRÊN**, `HD 1080p` ở DƯỚI, chân kẹp bên **PHẢI**; đặt cố định ở độ cao **`400–450 mm`** so với mặt sàn giả lập (đỉnh ray `Z = 60 mm`). Kiểm tra **đã bóc sạch seal nilon** trên mặt kính ống kính.
 - [ ] **3. Lau sạch mặt kính ống kính** bằng khăn vi sợi (tránh quầng sáng giả lên quả bóng).
 - [ ] **4. Dán thước dây / thước kẻ thẳng dài `>= 400 mm`** trên bàn song song với mặt tán cây, đánh dấu sẵn 3 vạch **`-150 mm`**, **`0 mm`**, **`+150 mm`** phục vụ trượt góc ngang (và nhóm `B_verify_3d_gt`).
-- [ ] **5. Chuẩn bị cây thông thật** treo đầy đủ 3 loại trái (`pumpkin`, `persimmon`, `mango`), chùm berry đỏ, tuyết trắng, thẻ `ArUco 15×15 mm` đã đục lỗ luồn dây + khớp nam châm.
+- [ ] **5. Chuẩn bị cây thông thật** treo đầy đủ các loại trái mẫu (bí ngô, hồng, xoài, ớt chuông vàng — gộp thành `0: fruit`), chùm cherry/berry đỏ trang trí, tuyết trắng, thẻ `ArUco 15×15 mm` gắn trên dây + khớp nam châm.
 - [ ] **6. Chuẩn bị đèn chiếu phụ (nếu có)** để tạo đủ 3 điều kiện ánh sáng cho nhóm `A2` (đèn phòng bình thường, đèn rọi tạo lóa bóng, ánh sáng yếu/ngược sáng).
 
 ### 2.2. Chạy công cụ `collect_dataset.py` trên Windows Laptop (nhóm A1, A2, A3, B)
@@ -67,7 +65,7 @@ python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out d
 
 | Phím | Chức năng | Ghi chú sử dụng |
 |---|---|---|
-| **`1`** | Chọn nhóm `A1_tree_fruits` | Trái trên cây đủ 3 lớp, 3 tầng cao, 3 cự ly |
+| **`1`** | Chọn nhóm `A1_tree_fruits` | Trái trên cây (gộp `0: fruit`), 3 tầng cao, 3 cự ly |
 | **`2`** | Chọn nhóm `A2_aruco_magnet_light` | Trái kèm ArUco `15×15 mm` xoay `360°`, nam châm, đa ánh sáng |
 | **`3`** | Chọn nhóm `A3_hard_negatives` | Nền KHÔNG có trái (berry đỏ, tuyết, nam châm lẻ, thùng màu) |
 | **`4`** | Chọn nhóm `B_verify_3d_gt` | Tự khóa `Auto-Burst`; mỗi lần nhấn `SPACE` chụp 2 ảnh burst cách `350 ms` |
@@ -96,14 +94,14 @@ python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out d
 
 | Nhóm | Thư mục lưu | Định mức | Đưa vào Train YOLO? | Mục đích chính |
 |---|---|---:|:---:|---|
-| **A1** | `A1_tree_fruits/` | **150 – 300 ảnh** | **Có** | Học nhận diện 3 lớp trái ở mọi cự ly, tầng cao & góc che khuất |
+| **A1** | `A1_tree_fruits/` | **150 – 300 ảnh** | **Có** | Học nhận diện 1 lớp `0: fruit` ở mọi cự ly, tầng cao & góc che khuất |
 | **A2** | `A2_aruco_magnet_light/` | **60 – 120 ảnh** | **Có** | Chống rối bởi thẻ ArUco xoay `360°`, nam châm & lóa sáng vỏ bóng |
-| **A3** | `A3_hard_negatives/` | **50 – 100 ảnh** | **Có (label `.txt` rỗng)** | Triệt tiêu báo giả từ chùm berry đỏ, tuyết trắng & thùng màu |
+| **A3** | `A3_hard_negatives/` | **50 – 100 ảnh** | **Có (label `.txt` rỗng)** | Triệt tiêu báo giả từ chùm cherry/berry đỏ, tuyết trắng & thùng màu |
 | **B** | `B_verify_3d_gt/` | **5 – 8 bộ (`30–48 ảnh`)** | **KHÔNG** | Kiểm chứng sai số 3D Motion-Stereo `< ±15 mm` & dấu trục |
 | **C** | `C_cam2_ov5647/` | **15 – 30 ảnh** *(hoặc 2–4 clip 5s)* | **KHÔNG** | Kiểm chứng Cam 2 đọc `ArUco 75×75 mm (ID 1–6)` trong khe ray `200 mm` |
 | **D** *(tùy chọn)* | `D_arena_finetune/` | **15 – 20 ảnh** | Fine-tune 10 epoch | Chỉnh màu theo đèn nhà thi đấu thật trước giờ thi |
 
-> **Định mức instance tối thiểu:** mỗi lớp (`pumpkin`, `persimmon`, `mango`) nên có tối thiểu **`150–200` nhãn bbox** (cân bằng giữa 3 lớp, chênh lệch `< 2×`).
+> **Định mức instance tối thiểu:** tổng số nhãn bbox lớp **`0: fruit`** nên đạt tối thiểu **`>= 500` instances** (dùng `dataset_clean/dataset_yolo.yaml` đã lọc & chia sẵn `images/train`, `images/val`).
 
 ### 3.2. Ma trận chụp Nhóm `A1_tree_fruits` (150 – 300 ảnh)
 
@@ -123,11 +121,11 @@ python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out d
 - **Xoay thẻ `ArUco 15×15 mm`:** Chụp cả lúc thẻ quay chính diện, nghiêng cạnh `45–75°`, úp mặt sau trắng, đung đưa lệch hẳn sang bên cạnh quả.
 
 ### 3.4. Nhóm `A3_hard_negatives` (50 – 100 ảnh — BẮT BUỘC)
-**Tuyệt đối không để sót trái thật (`pumpkin/persimmon/mango`) lọt vào khung ảnh nhóm này!**
+**Tuyệt đối không để sót trái thật (`fruit`: bí ngô, hồng, xoài, ớt chuông vàng) lọt vào khung ảnh nhóm này!**
 
 | Loại nền dễ gây nhầm | Số lượng gợi ý | Lý do |
 |---|---:|---|
-| Cây thông trống có **chùm quả berry đỏ** & tuyết trắng | `20–35 ảnh` | Berry đỏ rất giống màu nóng của `persimmon`/`pumpkin` ở cự ly xa |
+| Cây thông trống có **chùm quả cherry / berry đỏ trang trí** & tuyết trắng | `20–35 ảnh` | Cherry/berry đỏ rất giống màu nóng của trái thật ở cự ly xa |
 | **Dây treo + đầu nam châm xám + thẻ ArUco lẻ** (chưa treo trái) | `10–20 ảnh` | Ngăn model nhận nhầm thẻ/nam châm là quả |
 | **Ray thép, nền sàn, thùng đỏ / xanh / vàng, ngàm kẹp** | `15–30 ảnh` | Tránh báo giả khi quay camera ngang thùng giao trái/mép sân |
 | **Bàn tay người hoặc vật bóng màu cam/vàng** | `5–15 ảnh` | Tăng độ bền vững khi có thay đổi nền lúc test/thi |
@@ -162,7 +160,7 @@ Vì **YOLO + OpenCV + Motion-Stereo** là trục định vị 3D chính (còn `A
 
 **Lệnh fine-tune nhanh Đợt 2 từ `best_v1.pt`:**
 ```bash
-yolo detect train data=dataset_raw/dataset_yolo.yaml model=runs/detect/train_v1/weights/best.pt \
+yolo detect train data=dataset_clean/dataset_yolo.yaml model=runs/detect/train_v1/weights/best.pt \
   imgsz=640 epochs=30 lr0=0.002 batch=16 flipud=0.0 close_mosaic=10
 ```
 
@@ -172,25 +170,25 @@ yolo detect train data=dataset_raw/dataset_yolo.yaml model=runs/detect/train_v1/
 
 ### 4.1. Quy tắc vẽ Bounding Box (ĐÚNG vs SAI)
 - **Công cụ gợi ý:** Roboflow / CVAT / LabelImg (xuất định dạng **YOLO v8 / Ultralytics `.txt`**).
-- **Mapping Class ID khóa cứng (khớp `vision_config.py`):** `0 = pumpkin`, `1 = persimmon`, `2 = mango`.
+- **Mapping Class ID khóa cứng (khớp `vision_config.py`):** **`0 = fruit`** (gộp 4 loại trái mẫu: bí ngô, hồng, xoài, ớt chuông vàng). Dùng sẵn **`dataset_clean/dataset_yolo.yaml`** đã lọc sạch & chia sẵn `images/train`, `images/val`, kèm sẵn file `.txt` rỗng cho toàn bộ ảnh `A3_hard_negatives`.
 
 | NÊN LÀM (DO) | TUYỆT ĐỐI TRÁNH (DON'T) |
 |---|---|
-| Vẽ bbox **ôm sát phần thân quả** (sai số viền `<= 2 px`) | Kéo bbox trùm lên **dây treo, khớp nam châm hoặc thẻ ArUco** |
+| Vẽ bbox **ôm sát phần thân quả** (sai số viền `<= 2 px`), gán lớp **`0: fruit`** | Kéo bbox trùm lên **dây treo, khớp nam châm hoặc thẻ ArUco** |
 | **Gán nhãn cả quả bị che `10–40%`** (chỉ vẽ phần nhìn thấy) | Bỏ sót quả nhỏ ở tầng cao hoặc xa (`700–930 mm`) |
-| Với `persimmon`, lấy sát thân quả + đài lá dính sát trên đỉnh | Vẽ box lên **chùm quả berry đỏ trang trí** |
-| Ảnh nhóm `A3_hard_negatives`: tạo file `.txt` **rỗng hoàn toàn (0 byte)** | Xóa ảnh `A3` khỏi tập train (sẽ làm mất tác dụng chống báo giả!) |
+| Với quả hồng, lấy sát thân quả + đài lá dính sát trên đỉnh | Vẽ box lên **chùm quả cherry / berry đỏ trang trí** |
+| Ảnh nhóm `A3_hard_negatives`: giữ file `.txt` **rỗng hoàn toàn (0 byte)** | Xóa ảnh `A3` khỏi tập train (sẽ làm mất tác dụng chống báo giả!) |
 
 ### 4.2. Quy tắc chia `Train / Val (80% / 20%)`
-- **Chia theo phiên chụp / góc cây / độ cao**, **KHÔNG chia ngẫu nhiên (random split)** các khung ảnh liên tiếp của cùng 1 đợt Auto-Burst (tránh *data leakage* làm mAP giả cao nhưng chạy thật sai).
+- **Chia theo phiên chụp (`session_id`) / góc cây / độ cao**, **KHÔNG chia ngẫu nhiên (random split)** các khung ảnh liên tiếp của cùng 1 đợt Auto-Burst (tránh *data leakage* làm mAP giả cao nhưng chạy thật sai). Script `scripts/clean_dataset_raw.py` đã tự chia sẵn vào `dataset_clean/images/train` và `dataset_clean/images/val`.
 - **Kiểm tra tách biệt:** Toàn bộ thư mục `B_verify_3d_gt/` và `C_cam2_ov5647/` **TUYỆT ĐỐI nằm ngoài** `images/train` và `images/val`.
 
 ### 4.3. Checklist QA trước khi bấm Train
 - [ ] Mọi ảnh trong `images/train` & `images/val` đúng chiều dọc `1080×1920` (không có ảnh bị xoay ngang `1920×1080` lẫn vào).
-- [ ] Kiểm tra `dataset_yolo.yaml` đúng 3 tên `0: pumpkin`, `1: persimmon`, `2: mango`.
-- [ ] Số lượng nhãn mỗi lớp >= `150` instances (hoặc có kế hoạch augment cân bằng).
-- [ ] `15–20%` tổng ảnh train là ảnh `A3_hard_negatives` với file `.txt` rỗng.
-- [ ] Mở ngẫu nhiên `20` ảnh đã vẽ bbox kiểm tra không bị gán nhầm lớp `0/1/2` hay trùm dây treo.
+- [ ] Kiểm tra `dataset_clean/dataset_yolo.yaml` đúng **1 lớp `0: fruit`**.
+- [ ] Tổng số lượng nhãn lớp `0: fruit` **`>= 500` instances**.
+- [ ] `15–30%` tổng ảnh train là ảnh `A3_hard_negatives` với file `.txt` rỗng (`0 byte`).
+- [ ] Mở ngẫu nhiên `20` ảnh đã vẽ bbox kiểm tra không trùm dây treo/thẻ ArUco và không dính chùm cherry/berry đỏ trang trí.
 
 ---
 
@@ -198,7 +196,7 @@ yolo detect train data=dataset_raw/dataset_yolo.yaml model=runs/detect/train_v1/
 
 ### 5.1. Cấu hình Train gợi ý (tối ưu trái nhỏ `30–40 mm` trên Colab / GPU)
 ```bash
-yolo detect train data=dataset_raw/dataset_yolo.yaml model=yolo11n.pt \
+yolo detect train data=dataset_clean/dataset_yolo.yaml model=yolo11n.pt \
   imgsz=640 epochs=120 batch=16 patience=30 \
   flipud=0.0 fliplr=0.5 degrees=10.0 scale=0.35 \
   hsv_h=0.015 hsv_s=0.5 hsv_v=0.4 close_mosaic=15
