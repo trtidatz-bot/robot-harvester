@@ -860,6 +860,7 @@ def process_frame(
     fruit_scale: float = FRUIT_PREVIEW_DOWNSCALE,
     enable_circle_verify: bool = ENABLE_CIRCLE_VERIFY_PREVIEW,
     compute_quality: bool = True,
+    live_yolo_worker=None,
 ):
     """Xoay ảnh, nhận diện thuần ArUco (+ Circle ROI / CIE Lab tùy chọn) và vẽ overlay tối giản."""
     global _LAST_FRAME_QUALITY
@@ -925,6 +926,13 @@ def process_frame(
             frame_quality = analyze_frame_quality(work)
             _LAST_FRAME_QUALITY = frame_quality
         _draw_text_with_outline(work, _to_ascii_hud(f"VISION ERR: {exc}")[:60], (12, 56), font_scale=0.48, color=(0, 0, 255))
+
+    if live_yolo_worker is not None:
+        try:
+            live_yolo_worker.submit_frame(work)
+            live_yolo_worker.draw_overlay(work)
+        except Exception:
+            pass
 
     fq_dict = frame_quality_to_dict(frame_quality) if frame_quality is not None else None
     now_ts = time.time()
@@ -1053,15 +1061,335 @@ def _default_tree_payload() -> dict[str, Any]:
 
 
 _LATEST_SCAN_LOCK = threading.Lock()
+_LATEST_SCAN_JPEG: bytes = b""
 _LATEST_SCAN_RESULT: dict[str, Any] = {
     "ok": False,
     "mode": "none",
     "targets_count": 0,
     "targets": [],
     "steps": [],
+    "has_snapshot": False,
     "camera_pose": default_camera_pose_config(),
     "timestamp": 0.0,
 }
+
+
+class LiveYoloOverlayWorker:
+    """Thread nền chạy `fruit_yolo.onnx` không chặn luồng MJPEG Camera 1.
+
+    Tự động tạm dừng khi `match_active == 1`, không có client xem hoặc Camera 1 đang
+    chụp tĩnh `1920×1080`. Dùng chung `infer_lock` với `_handle_scan_trigger` để
+    không gọi `onnxruntime` đồng thời từ 2 luồng (tránh race `_last_letterbox`).
+    """
+
+    def __init__(
+        self,
+        scan_pipeline,
+        *,
+        match_locked_provider: Callable[[], bool] = lambda: False,
+        has_clients_provider: Callable[[], bool] = lambda: True,
+        is_still_locked_provider: Callable[[], bool] = lambda: False,
+        min_interval_s: float = 0.25,
+        max_age_s: float = 4.0,
+        enabled: bool = True,
+    ) -> None:
+        self._pipeline = scan_pipeline
+        self._match_locked_provider = match_locked_provider
+        self._has_clients_provider = has_clients_provider
+        self._is_still_locked_provider = is_still_locked_provider
+        self._min_interval_s = float(min_interval_s)
+        self._max_age_s = float(max_age_s)
+
+        self.infer_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._frame_lock = threading.Lock()
+        self._result_lock = threading.Lock()
+        self._enabled = bool(enabled)
+        self._pending_frame: Optional[np.ndarray] = None
+        self._pending_seq: int = 0
+        self._done_seq: int = 0
+        self._inferring: bool = False
+        self._detections: list[dict[str, Any]] = []
+        self._last_infer_ms: float = 0.0
+        self._last_ts: float = 0.0
+        self._last_error: Optional[str] = None
+        self._stop_event = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+
+    def start(self) -> None:
+        if self._thread is not None and self._thread.is_alive():
+            return
+        self._stop_event.clear()
+        self._thread = threading.Thread(target=self._loop, name="live-yolo-overlay", daemon=True)
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
+
+    def is_enabled(self) -> bool:
+        with self._state_lock:
+            return self._enabled
+
+    def set_enabled(self, flag: bool) -> dict[str, Any]:
+        with self._state_lock:
+            self._enabled = bool(flag)
+        if not self._enabled:
+            with self._frame_lock:
+                self._pending_frame = None
+        return self.get_status()
+
+    def _safe_call(self, fn: Callable[[], bool]) -> bool:
+        try:
+            return bool(fn())
+        except Exception:
+            return False
+
+    def submit_frame(self, work_bgr: Optional[np.ndarray]) -> None:
+        if work_bgr is None or work_bgr.size == 0:
+            return
+        if not self.is_enabled():
+            return
+        if self._safe_call(self._match_locked_provider):
+            return
+        if not self._safe_call(self._has_clients_provider):
+            return
+        if self._safe_call(self._is_still_locked_provider):
+            return
+        yolo_det = getattr(self._pipeline, "yolo_detector", None) if self._pipeline is not None else None
+        if yolo_det is None or not yolo_det.is_loaded:
+            return
+        if self._inferring:
+            return
+        with self._frame_lock:
+            self._pending_frame = work_bgr.copy()
+            self._pending_seq += 1
+
+    def _loop(self) -> None:
+        from fruit_detector import refine_fruit_centroid_opencv
+
+        last_run_t = 0.0
+        while not self._stop_event.is_set():
+            if (
+                not self.is_enabled()
+                or self._safe_call(self._match_locked_provider)
+                or not self._safe_call(self._has_clients_provider)
+                or self._safe_call(self._is_still_locked_provider)
+            ):
+                self._stop_event.wait(timeout=0.15)
+                continue
+
+            yolo_det = getattr(self._pipeline, "yolo_detector", None) if self._pipeline is not None else None
+            if yolo_det is None or not yolo_det.is_loaded:
+                self._stop_event.wait(timeout=0.3)
+                continue
+
+            now_m = time.monotonic()
+            if (now_m - last_run_t) < self._min_interval_s:
+                self._stop_event.wait(timeout=0.05)
+                continue
+
+            with self._frame_lock:
+                if self._pending_frame is None or self._pending_seq == self._done_seq:
+                    frame = None
+                    seq = self._done_seq
+                else:
+                    frame = self._pending_frame
+                    self._pending_frame = None
+                    seq = self._pending_seq
+
+            if frame is None:
+                self._stop_event.wait(timeout=0.05)
+                continue
+
+            self._inferring = True
+            t0 = time.perf_counter()
+            try:
+                with self.infer_lock:
+                    raw_dets = yolo_det.detect(frame, apply_portrait_rotation=False)
+                fh, fw = frame.shape[:2]
+                fw_f, fh_f = max(1.0, float(fw)), max(1.0, float(fh))
+                items: list[dict[str, Any]] = []
+                for d in raw_dets:
+                    bx, by, bw, bh = d.bbox_xywh
+                    (cu, cv_y), _rad, refined = refine_fruit_centroid_opencv(
+                        frame, d.bbox_xywh, fruit_class=d.fruit_color
+                    )
+                    items.append(
+                        {
+                            "fruit_class": str(d.fruit_color),
+                            "confidence": round(float(d.confidence), 3),
+                            "bbox_norm": [bx / fw_f, by / fh_f, bw / fw_f, bh / fh_f],
+                            "center_norm": [cu / fw_f, cv_y / fh_f],
+                            "refined": bool(refined),
+                        }
+                    )
+                infer_ms = (time.perf_counter() - t0) * 1000.0
+                with self._result_lock:
+                    self._detections = items
+                    self._last_infer_ms = infer_ms
+                    self._last_ts = time.time()
+                    self._last_error = None
+                self._done_seq = seq
+                last_run_t = time.monotonic()
+            except Exception as exc:
+                with self._result_lock:
+                    self._last_error = str(exc)
+                self._stop_event.wait(timeout=0.25)
+            finally:
+                self._inferring = False
+
+    def draw_overlay(self, frame_bgr: np.ndarray) -> dict[str, Any]:
+        if frame_bgr is None or frame_bgr.size == 0:
+            return {"count": 0, "status": "empty"}
+        h, w = frame_bgr.shape[:2]
+        match_paused = self._safe_call(self._match_locked_provider)
+        enabled = self.is_enabled()
+        yolo_det = getattr(self._pipeline, "yolo_detector", None) if self._pipeline is not None else None
+        model_loaded = bool(yolo_det is not None and yolo_det.is_loaded)
+
+        with self._result_lock:
+            dets = list(self._detections)
+            infer_ms = float(self._last_infer_ms)
+            ts = float(self._last_ts)
+
+        now = time.time()
+        age_s = (now - ts) if ts > 0.0 else 9999.0
+        drawn_count = 0
+
+        if not enabled:
+            hud_text = "AI: OFF"
+            hud_color = (148, 163, 184)
+        elif match_paused:
+            hud_text = "AI: PAUSED (MATCH)"
+            hud_color = (0, 215, 255)
+        elif not model_loaded:
+            hud_text = "AI: NO MODEL"
+            hud_color = (0, 120, 255)
+        else:
+            if age_s <= self._max_age_s:
+                for item in dets:
+                    bx_n, by_n, bw_n, bh_n = item["bbox_norm"]
+                    cx_n, cy_n = item["center_norm"]
+                    x1 = max(0, min(w - 1, int(round(bx_n * w))))
+                    y1 = max(0, min(h - 1, int(round(by_n * h))))
+                    x2 = max(0, min(w - 1, int(round((bx_n + bw_n) * w))))
+                    y2 = max(0, min(h - 1, int(round((by_n + bh_n) * h))))
+                    cx_px = max(0, min(w - 1, int(round(cx_n * w))))
+                    cy_px = max(0, min(h - 1, int(round(cy_n * h))))
+                    cv2.rectangle(frame_bgr, (x1, y1), (x2, y2), (0, 255, 0), 2)
+                    cv2.circle(frame_bgr, (cx_px, cy_px), 3, (0, 255, 255), -1, cv2.LINE_AA)
+                    label = _to_ascii_hud(f"{item['fruit_class']} {item['confidence']:.2f}")
+                    ty = max(16, y1 - 6)
+                    cv2.putText(frame_bgr, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 3, cv2.LINE_AA)
+                    cv2.putText(frame_bgr, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 0), 1, cv2.LINE_AA)
+                    drawn_count += 1
+            if infer_ms > 0.0:
+                hud_text = f"AI: fruit({drawn_count}) {infer_ms:.0f}ms"
+            else:
+                hud_text = "AI: WARMING..."
+            hud_color = (0, 255, 0)
+
+        _draw_text_with_outline(frame_bgr, hud_text, (12, max(20, h - 14)), font_scale=0.52, color=hud_color)
+        return {"count": drawn_count, "hud": hud_text, "age_s": round(age_s, 2) if ts > 0.0 else None}
+
+    def get_status(self) -> dict[str, Any]:
+        yolo_det = getattr(self._pipeline, "yolo_detector", None) if self._pipeline is not None else None
+        model_loaded = bool(yolo_det is not None and yolo_det.is_loaded)
+        backend = str(yolo_det.backend_name) if yolo_det is not None else "none"
+        classes = list(yolo_det.class_names) if yolo_det is not None else []
+        conf_th = float(yolo_det.conf_threshold) if yolo_det is not None else 0.0
+        with self._result_lock:
+            dets = list(self._detections)
+            infer_ms = round(float(self._last_infer_ms), 1)
+            ts = float(self._last_ts)
+            last_err = self._last_error
+        age_s = round(time.time() - ts, 2) if ts > 0.0 else None
+        return {
+            "ok": True,
+            "enabled": self.is_enabled(),
+            "model_loaded": model_loaded,
+            "backend": backend,
+            "classes": classes,
+            "conf_threshold": conf_th,
+            "match_paused": self._safe_call(self._match_locked_provider),
+            "count": len(dets) if (age_s is not None and age_s <= self._max_age_s) else 0,
+            "last_infer_ms": infer_ms,
+            "age_s": age_s,
+            "last_error": last_err,
+            "detections": dets if (age_s is not None and age_s <= self._max_age_s) else [],
+        }
+
+
+def render_scan_snapshot_jpeg(
+    frame_rot_bgr: np.ndarray,
+    targets: Sequence[Any],
+    observations: Sequence[Any] = (),
+    aruco_detector=None,
+    max_width: int = 720,
+    jpeg_quality: int = 85,
+) -> bytes:
+    """Vẽ khung kết quả quét tĩnh 1080p (`fruit` 2-Crop + tâm OpenCV + tọa độ 3D + ArUco) trong RAM."""
+    if frame_rot_bgr is None or frame_rot_bgr.size == 0:
+        return b""
+    canvas = frame_rot_bgr.copy()
+    h, w = canvas.shape[:2]
+
+    if aruco_detector is not None:
+        try:
+            markers = aruco_detector.detect(canvas, apply_portrait_rotation=False)
+            if markers:
+                aruco_detector.draw_detections(canvas, markers, draw_axes=True)
+        except Exception:
+            pass
+
+    # Vẽ observation 2D (nét mảnh cyan)
+    for obs in observations or ():
+        bbox = getattr(obs, "bbox_xywh", None)
+        if not bbox or len(bbox) != 4:
+            continue
+        bx, by, bw, bh = [int(v) for v in bbox]
+        cv2.rectangle(canvas, (bx, by), (bx + bw, by + bh), (255, 220, 0), 2)
+        cxy = getattr(obs, "center_px", None)
+        if cxy and len(cxy) == 2:
+            cv2.circle(canvas, (int(round(cxy[0])), int(round(cxy[1]))), 4, (255, 220, 0), -1, cv2.LINE_AA)
+        olbl = _to_ascii_hud(f"{getattr(obs, 'fruit_class', 'fruit')} {float(getattr(obs, 'confidence', 0.0)):.2f}")
+        cv2.putText(canvas, olbl, (bx, max(20, by - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (255, 220, 0), 2, cv2.LINE_AA)
+
+    # Vẽ target 3D (khung xanh lá đậm + tọa độ + IK)
+    for t in targets or ():
+        bbox = getattr(t, "bbox_xywh", None)
+        if bbox and len(bbox) == 4:
+            bx, by, bw, bh = [int(v) for v in bbox]
+        else:
+            continue
+        in_ws = bool(getattr(t, "in_workspace", False))
+        col = (0, 255, 0) if in_ws else (0, 165, 255)
+        cv2.rectangle(canvas, (bx, by), (bx + bw, by + bh), col, 3)
+        cpx = getattr(t, "center_px", None)
+        if cpx and len(cpx) == 2:
+            cv2.circle(canvas, (int(round(cpx[0])), int(round(cpx[1]))), 5, (0, 0, 255), -1, cv2.LINE_AA)
+        xyz = getattr(t, "aim_arm_mm", None)
+        if xyz is None:
+            xyz = getattr(t, "fruit_arm_mm", None)
+        xyz_txt = f"({float(xyz[0]):.0f},{float(xyz[1]):.0f},{float(xyz[2]):.0f})" if xyz is not None else ""
+        mid = getattr(t, "marker_id", None)
+        id_txt = f" ID:{mid}" if mid is not None else ""
+        lbl = _to_ascii_hud(
+            f"#{getattr(t, 'pick_order', '?')} {getattr(t, 'fruit_class', 'fruit')} "
+            f"{float(getattr(t, 'confidence', 0.0)):.2f}{id_txt} {xyz_txt} {'OK' if in_ws else 'OUT'}"
+        )
+        ty = max(24, by - 10)
+        cv2.putText(canvas, lbl, (max(4, bx), ty), cv2.FONT_HERSHEY_SIMPLEX, 0.58, (0, 0, 0), 4, cv2.LINE_AA)
+        cv2.putText(canvas, lbl, (max(4, bx), ty), cv2.FONT_HERSHEY_SIMPLEX, 0.58, col, 2, cv2.LINE_AA)
+
+    if w > int(max_width) and int(max_width) > 0:
+        new_h = max(1, int(round(h * (float(max_width) / float(w)))))
+        canvas = cv2.resize(canvas, (int(max_width), new_h), interpolation=cv2.INTER_AREA)
+
+    ok_enc, buf = cv2.imencode(".jpg", canvas, [int(cv2.IMWRITE_JPEG_QUALITY), int(jpeg_quality)])
+    return buf.tobytes() if ok_enc else b""
 
 
 def _default_status_payload(
@@ -1338,6 +1666,7 @@ def _make_handler(
     fsm_controller=None,
     cam1_session: Optional[Camera1SessionManager] = None,
     tree_worker=None,
+    live_yolo_worker: Optional[LiveYoloOverlayWorker] = None,
 ) -> type[http.server.BaseHTTPRequestHandler]:
     active_uart = uart_reporter if uart_reporter is not None else UartHealthReporter(port=UART_DEFAULT_PORT)
     active_aruco_cfg = aruco_config_controller if aruco_config_controller is not None else ArucoConfigController(aruco_detector=detector)
@@ -1392,6 +1721,9 @@ def _make_handler(
                     if state_provider is not None
                     else _default_status_payload(active_aruco_cfg.get_config(), active_pose_cfg.get_config())
                 )
+                if live_yolo_worker is not None and "yolo_live" not in payload:
+                    payload = dict(payload)
+                    payload["yolo_live"] = live_yolo_worker.get_status()
                 self._serve_json(200, payload)
             elif path == "/api/sensors":
                 self._serve_json(200, self._get_sensors())
@@ -1405,6 +1737,39 @@ def _make_handler(
             elif path == "/api/scan/latest":
                 with _LATEST_SCAN_LOCK:
                     self._serve_json(200, dict(_LATEST_SCAN_RESULT))
+            elif path == "/api/scan/snapshot":
+                with _LATEST_SCAN_LOCK:
+                    jpg_data = _LATEST_SCAN_JPEG
+                if not jpg_data:
+                    self._serve_json(404, {"ok": False, "error": "Chưa có ảnh snapshot quét trái."})
+                else:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "image/jpeg")
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", str(len(jpg_data)))
+                    self.end_headers()
+                    self.wfile.write(jpg_data)
+            elif path == "/api/yolo/live":
+                if live_yolo_worker is not None:
+                    self._serve_json(200, live_yolo_worker.get_status())
+                else:
+                    self._serve_json(
+                        200,
+                        {
+                            "ok": True,
+                            "enabled": False,
+                            "model_loaded": False,
+                            "backend": "none",
+                            "classes": [],
+                            "conf_threshold": 0.0,
+                            "match_paused": self._is_match_locked(),
+                            "count": 0,
+                            "last_infer_ms": 0.0,
+                            "age_s": None,
+                            "last_error": None,
+                            "detections": [],
+                        },
+                    )
             elif path == "/api/fsm/status":
                 if fsm_controller is not None:
                     self._serve_json(200, fsm_controller.get_status())
@@ -1447,6 +1812,7 @@ def _make_handler(
                 "/api/aruco/config",
                 "/api/camera/pose",
                 "/api/scan/trigger",
+                "/api/yolo/live",
                 "/api/arm/home",
                 "/api/dataset/capture",
                 "/api/system/git-sync",
@@ -1473,6 +1839,14 @@ def _make_handler(
                 self._serve_json(status_code, {k: v for k, v in res.items() if k != "http_status"})
             elif path == "/api/scan/trigger":
                 self._handle_scan_trigger(body)
+            elif path == "/api/yolo/live":
+                if live_yolo_worker is None:
+                    self._serve_json(503, {"ok": False, "error": "Live YOLO overlay worker chưa được khởi tạo."})
+                elif "enabled" not in body:
+                    self._serve_json(400, {"ok": False, "error": "Thiếu trường boolean 'enabled'."})
+                else:
+                    status = live_yolo_worker.set_enabled(bool(body["enabled"]))
+                    self._serve_json(200, status)
             elif path == "/api/arm/home":
                 self._handle_arm_home(body)
             elif path == "/api/dataset/capture":
@@ -1557,10 +1931,14 @@ def _make_handler(
             mode = str(body.get("mode", "single")).strip().lower()
             burst_n = max(1, min(5, int(body.get("burst_frames", pose["burst_frames"]))))
             interval_s = max(0.05, float(pose["burst_interval_ms"]) / 1000.0)
+            last_captured_frame: list[Optional[np.ndarray]] = [None]
 
             def _capture_burst(n_frames: int, dt_s: float) -> list[np.ndarray]:
                 if cam1_session is not None:
-                    return cam1_session.capture_burst_frames(n_frames, dt_s)
+                    got_s = cam1_session.capture_burst_frames(n_frames, dt_s)
+                    if got_s:
+                        last_captured_frame[0] = got_s[-1]
+                    return got_s
                 out_frames: list[np.ndarray] = []
                 for idx in range(max(1, int(n_frames))):
                     if idx > 0 and dt_s > 0.0:
@@ -1568,8 +1946,15 @@ def _make_handler(
                     got = capture_still_frames(cap=active_cap, num_frames=1, width=STILL_ARUCO_WIDTH, height=STILL_ARUCO_HEIGHT)
                     if got:
                         out_frames.append(got[-1])
+                        last_captured_frame[0] = got[-1]
                 return out_frames
 
+            def _infer_lock_ctx():
+                import contextlib
+
+                return live_yolo_worker.infer_lock if live_yolo_worker is not None else contextlib.nullcontext()
+
+            snap_bytes = b""
             if mode == "stereo_3pt":
                 uart_status = active_uart.get_status()
                 if not uart_status.get("esp32_connected"):
@@ -1586,13 +1971,22 @@ def _make_handler(
                 if cam1_session is not None:
                     cam1_session.lock_still_1080()
                 try:
-                    raw_res = pipe.scan_three_point_stereo(_capture_burst, _step_fn, apply_rotation=True)
+                    with _infer_lock_ctx():
+                        raw_res = pipe.scan_three_point_stereo(_capture_burst, _step_fn, apply_rotation=True)
                 finally:
                     if cam1_session is not None:
                         cam1_session.unlock_preview_640()
                 if not raw_res.get("ok"):
                     self._serve_json(500, raw_res)
                     return
+                if last_captured_frame[0] is not None:
+                    rot_last = rotate_frame(last_captured_frame[0], str(pose["portrait_rotation"]))
+                    snap_bytes = render_scan_snapshot_jpeg(
+                        rot_last,
+                        raw_res["targets"],
+                        observations=(),
+                        aruco_detector=detector,
+                    )
                 targets_json = [scanned_fruit_to_dict(t) for t in raw_res["targets"]]
                 payload = {
                     "ok": True,
@@ -1601,6 +1995,7 @@ def _make_handler(
                     "steps": raw_res["steps"],
                     "targets_count": len(targets_json),
                     "targets": targets_json,
+                    "has_snapshot": bool(snap_bytes),
                     "camera_pose": pose,
                     "yolo_backend": pipe.yolo_detector.backend_name,
                     "timestamp": time.time(),
@@ -1610,7 +2005,15 @@ def _make_handler(
                 if not frames:
                     self._serve_json(500, {"ok": False, "error": "Chụp khung hình tĩnh 1920x1080 thất bại."})
                     return
-                targets, _obs = pipe.scan_single_view(frames, apply_rotation=True)
+                with _infer_lock_ctx():
+                    targets, _obs = pipe.scan_single_view(frames, apply_rotation=True)
+                rot_last = rotate_frame(frames[-1], str(pose["portrait_rotation"]))
+                snap_bytes = render_scan_snapshot_jpeg(
+                    rot_last,
+                    targets,
+                    observations=_obs,
+                    aruco_detector=detector,
+                )
                 targets_json = [scanned_fruit_to_dict(t) for t in targets]
                 payload = {
                     "ok": True,
@@ -1619,12 +2022,16 @@ def _make_handler(
                     "steps": [],
                     "targets_count": len(targets_json),
                     "targets": targets_json,
+                    "has_snapshot": bool(snap_bytes),
                     "camera_pose": pose,
                     "yolo_backend": pipe.yolo_detector.backend_name,
                     "timestamp": time.time(),
                 }
 
+            global _LATEST_SCAN_JPEG
             with _LATEST_SCAN_LOCK:
+                if snap_bytes:
+                    _LATEST_SCAN_JPEG = snap_bytes
                 _LATEST_SCAN_RESULT.clear()
                 _LATEST_SCAN_RESULT.update(payload)
             self._serve_json(200, payload)
@@ -1861,6 +2268,7 @@ class MJPEGStreamServer:
         fsm_controller=None,
         cam1_session: Optional[Camera1SessionManager] = None,
         tree_worker=None,
+        live_yolo_worker: Optional[LiveYoloOverlayWorker] = None,
     ) -> None:
         self.host = host
         self.buffer = FrameBuffer()
@@ -1895,6 +2303,7 @@ class MJPEGStreamServer:
             fsm_controller=fsm_controller,
             cam1_session=cam1_session,
             tree_worker=tree_worker,
+            live_yolo_worker=live_yolo_worker,
         )
         if host in ("", "0.0.0.0", "::"):
             try:
@@ -2119,6 +2528,23 @@ def run(argv: Optional[list[str]] = None) -> int:
     )
     fsm_controller.start()
 
+    def _is_match_active_now() -> bool:
+        try:
+            u_info = uart_reporter.get_status() if uart_reporter is not None else {}
+            esp_t = u_info.get("esp_telemetry") or {}
+            return bool(esp_t.get("match_active", False))
+        except Exception:
+            return False
+
+    live_yolo_worker = LiveYoloOverlayWorker(
+        scan_pipeline=scan_pipeline,
+        match_locked_provider=_is_match_active_now,
+        has_clients_provider=lambda: (server is not None and server.buffer.has_clients),
+        is_still_locked_provider=cam1_session.is_locked_1080,
+        enabled=True,
+    )
+    live_yolo_worker.start()
+
     server: Optional[MJPEGStreamServer] = None
     if enable_stream:
         server = MJPEGStreamServer(
@@ -2128,6 +2554,7 @@ def run(argv: Optional[list[str]] = None) -> int:
             uart_reporter=uart_reporter, aruco_config_controller=aruco_cfg_ctrl,
             camera_pose_controller=camera_pose_ctrl, scan_pipeline=scan_pipeline,
             fsm_controller=fsm_controller, cam1_session=cam1_session, tree_worker=tree_worker,
+            live_yolo_worker=live_yolo_worker,
         )
         server.start()
     else:
@@ -2227,7 +2654,7 @@ def run(argv: Optional[list[str]] = None) -> int:
                 frame, fps=ema, detector=detector, portrait_rotation=args.rotation,
                 enable_aruco=enable_aruco, enable_fruit=enable_fruit, fusion_engine=fusion_engine,
                 fruit_scale=FRUIT_PREVIEW_DOWNSCALE, enable_circle_verify=enable_circle_verify,
-                compute_quality=(frame_idx % 10 == 1),
+                compute_quality=(frame_idx % 10 == 1), live_yolo_worker=live_yolo_worker,
             )
             if server is not None and server.buffer.has_clients:
                 out_img = (
@@ -2241,6 +2668,7 @@ def run(argv: Optional[list[str]] = None) -> int:
     except KeyboardInterrupt:
         pass
     finally:
+        live_yolo_worker.stop()
         fsm_controller.stop()
         _release_cam1()
         if tree_worker is not None:

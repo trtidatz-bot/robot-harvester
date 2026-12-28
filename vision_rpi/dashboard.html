@@ -134,10 +134,14 @@
     <div class="card">
       <div class="card-head">
         <div>
-          <span>Camera 1 &mdash; ArUco Trái cây</span>
-          <div id="cfg-badge-cam1" class="card-sub">DICT_4X4_100 | 15 mm | ID 10-99</div>
+          <span>Camera 1 &mdash; AI Trái cây (YOLO) + ArUco</span>
+          <div id="cfg-badge-cam1" class="card-sub">ArUco: DICT_4X4_100 15mm | YOLO: fruit</div>
         </div>
-        <span id="m-cam1" style="color:#94a3b8;">-- fps</span>
+        <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap; justify-content:flex-end;">
+          <span id="b-cam1-ai" class="badge">AI: INIT</span>
+          <button id="btn-toggle-yolo" type="button" class="btn" style="padding:3px 8px; font-size:0.72rem;" data-standby-ctrl="1" onclick="toggleLiveYolo()">Live AI: BẬT</button>
+          <span id="m-cam1" style="color:#94a3b8;">-- fps</span>
+        </div>
       </div>
       <img src="/video_feed" alt="Camera 1 Logitech C930e MJPEG">
     </div>
@@ -319,6 +323,10 @@
     </div>
     <div id="pose-msg" class="ctrl-msg">Đang tải vị trí camera động từ RPi...</div>
     <div id="scan-result-box" class="status-strip" style="margin-top:8px;">Chưa có dữ liệu quét trái 3D.</div>
+    <div id="scan-snapshot-wrap" style="display:none; margin-top:10px; text-align:center;">
+      <img id="scan-snapshot-img" alt="Scan Snapshot 1080p YOLO + ArUco" style="max-height:420px; width:auto; max-width:100%; border-radius:8px; border:1px solid #334155;">
+      <div style="margin-top:4px; font-size:0.78rem;"><a href="/api/scan/snapshot" target="_blank">Mở ảnh kết quả đầy đủ (/api/scan/snapshot)</a></div>
+    </div>
   </div>
 
   <div class="panel full-panel">
@@ -526,9 +534,67 @@
       }
     }
 
+    let liveYoloEnabled = true;
+
+    function updateLiveYoloUI(yl) {
+      if (!yl) return;
+      liveYoloEnabled = !!yl.enabled;
+      const badge = document.getElementById("b-cam1-ai");
+      const btn = document.getElementById("btn-toggle-yolo");
+      if (badge) {
+        if (!yl.enabled) {
+          badge.className = "badge";
+          badge.textContent = "AI: OFF";
+        } else if (yl.match_paused) {
+          badge.className = "badge warn";
+          badge.textContent = "AI: PAUSED";
+        } else if (!yl.model_loaded) {
+          badge.className = "badge warn";
+          badge.textContent = "AI: NO MODEL";
+        } else {
+          badge.className = "badge ok";
+          badge.textContent = "AI: ON (" + (yl.count ?? 0) + ")";
+        }
+      }
+      if (btn) btn.textContent = "Live AI: " + (liveYoloEnabled ? "BẬT" : "TẮT");
+      window._lastYoloLive = yl;
+    }
+
+    async function loadLiveYolo() {
+      try {
+        const res = await fetch("/api/yolo/live", { cache: "no-store" });
+        if (!res.ok) return;
+        updateLiveYoloUI(await res.json());
+      } catch (_e) {}
+    }
+
+    async function toggleLiveYolo() {
+      try {
+        const res = await fetch("/api/yolo/live", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ enabled: !liveYoloEnabled })
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          setMsg("pose-msg", "Không bật/tắt được Live AI (" + res.status + "): " + (data.error || "ERR"), "err");
+          return;
+        }
+        updateLiveYoloUI(data);
+      } catch (e) {
+        setMsg("pose-msg", "Lỗi gọi /api/yolo/live: " + e, "err");
+      }
+    }
+
     function renderScanResult(data) {
       const box = document.getElementById("scan-result-box");
       if (!box) return;
+      const snapWrap = document.getElementById("scan-snapshot-wrap");
+      const snapImg = document.getElementById("scan-snapshot-img");
+      if (snapWrap && snapImg && data && data.has_snapshot) {
+        snapImg.src = "/api/scan/snapshot?t=" + Date.now();
+        snapWrap.style.display = "block";
+      }
       const targets = (data && data.targets) || [];
       if (targets.length === 0) {
         box.textContent = "Chưa phát hiện trái 3D (" + (data && data.mode ? data.mode : "none") + ", backend: " + (data && data.yolo_backend ? data.yolo_backend : "none") + ").";
@@ -617,9 +683,13 @@
     function updateArucoBadges(cfg) {
       const c1 = (cfg && cfg.cam1_fruit) || {};
       const c2 = (cfg && cfg.cam2_tree) || {};
+      const yl = window._lastYoloLive;
       if (c1.dict_name) {
-        document.getElementById("cfg-badge-cam1").textContent =
-          c1.dict_name + " | " + c1.marker_size_mm + " mm | ID " + c1.id_min + "-" + c1.id_max;
+        const arucoTxt = "ArUco: " + c1.dict_name + " " + c1.marker_size_mm + "mm ID " + c1.id_min + "-" + c1.id_max;
+        const yoloTxt = yl && yl.model_loaded
+          ? ("YOLO: " + (yl.classes || ["fruit"]).join(",") + " (" + (yl.backend || "onnx") + ") conf=" + Number(yl.conf_threshold ?? 0.4).toFixed(2))
+          : "YOLO: chưa nạp";
+        document.getElementById("cfg-badge-cam1").textContent = arucoTxt + " | " + yoloTxt;
       }
       if (c2.dict_name) {
         document.getElementById("cfg-badge-cam2").textContent =
@@ -979,6 +1049,7 @@
           (c2.fps ?? 0).toFixed(1) + " fps | Luma: " +
           (c2.mean_luma != null ? Number(c2.mean_luma).toFixed(0) : "--") +
           " | Tree ID: " + (c2.tree_id || "--");
+        if (d.yolo_live) updateLiveYoloUI(d.yolo_live);
         if (d.aruco_config) updateArucoBadges(d.aruco_config);
         document.getElementById("summary").innerHTML =
           "Uptime: <b>" + (d.uptime_s ?? 0) + "s</b> &bull; " +
@@ -1071,6 +1142,7 @@
 
     loadArucoConfig(false);
     loadCameraPose(false);
+    loadLiveYolo();
     pollStatus();
     pollSensors();
     pollGitStatus();

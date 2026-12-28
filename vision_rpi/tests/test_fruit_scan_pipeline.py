@@ -402,6 +402,91 @@ class TestFruitScanPipeline(unittest.TestCase):
             finally:
                 server.stop()
 
+    def test_live_yolo_overlay_and_scan_snapshot_api(self) -> None:
+        import camera_stream as cs
+        from aruco_detector import ArucoDetector
+        from camera_stream import LiveYoloOverlayWorker, MJPEGStreamServer, render_scan_snapshot_jpeg
+        from fruit_scan_pipeline import Fruit2DObservation, FruitScanPipeline
+
+        match_state = {"active": False}
+        ar_det = ArucoDetector()
+        pipe = FruitScanPipeline(aruco_detector=ar_det)
+        worker = LiveYoloOverlayWorker(
+            scan_pipeline=pipe,
+            match_locked_provider=lambda: match_state["active"],
+            has_clients_provider=lambda: True,
+            enabled=True,
+        )
+
+        # Draw overlay safe when empty and paused during match
+        blank = np.zeros((480, 360, 3), dtype=np.uint8)
+        info_empty = worker.draw_overlay(blank)
+        self.assertEqual(info_empty["count"], 0)
+        match_state["active"] = True
+        info_paused = worker.draw_overlay(blank.copy())
+        self.assertIn("PAUSED", info_paused["hud"])
+        match_state["active"] = False
+
+        # Snapshot rendering produces valid JPEG bytes
+        obs = [Fruit2DObservation("fruit", 0.88, (180.0, 240.0), (150, 210, 60, 60), 30.0, True)]
+        jpg = render_scan_snapshot_jpeg(blank, targets=[], observations=obs, aruco_detector=ar_det)
+        self.assertGreater(len(jpg), 500)
+
+        with cs._LATEST_SCAN_LOCK:
+            cs._LATEST_SCAN_JPEG = b""
+
+        server = MJPEGStreamServer(
+            host="127.0.0.1",
+            port=0,
+            detector=ar_det,
+            scan_pipeline=pipe,
+            live_yolo_worker=worker,
+            sensors_provider=lambda: {"safety": {"match_active": match_state["active"]}},
+        )
+        server.start()
+        base = f"http://127.0.0.1:{server.port}"
+        try:
+            # GET /api/yolo/live
+            with urllib.request.urlopen(f"{base}/api/yolo/live", timeout=2.0) as r:
+                st = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(st["enabled"])
+
+            # POST /api/yolo/live toggle OFF & ON
+            for flag in (False, True):
+                req = urllib.request.Request(
+                    f"{base}/api/yolo/live",
+                    data=json.dumps({"enabled": flag}).encode("utf-8"),
+                    headers={"Content-Type": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=2.0) as r:
+                    self.assertEqual(json.loads(r.read().decode("utf-8"))["enabled"], flag)
+
+            # GET /api/scan/snapshot -> 404 when empty, 200 JPEG when populated
+            with self.assertRaises(urllib.error.HTTPError) as ctx404:
+                urllib.request.urlopen(f"{base}/api/scan/snapshot", timeout=2.0)
+            self.assertEqual(ctx404.exception.code, 404)
+
+            with cs._LATEST_SCAN_LOCK:
+                cs._LATEST_SCAN_JPEG = jpg
+            with urllib.request.urlopen(f"{base}/api/scan/snapshot", timeout=2.0) as r:
+                self.assertEqual(r.headers.get("Content-Type"), "image/jpeg")
+                self.assertEqual(r.read(), jpg)
+
+            # HTTP 403 lock on POST /api/yolo/live during match
+            match_state["active"] = True
+            req_lock = urllib.request.Request(
+                f"{base}/api/yolo/live",
+                data=json.dumps({"enabled": False}).encode("utf-8"),
+                headers={"Content-Type": "application/json"},
+                method="POST",
+            )
+            with self.assertRaises(urllib.error.HTTPError) as ctx403:
+                urllib.request.urlopen(req_lock, timeout=2.0)
+            self.assertEqual(ctx403.exception.code, 403)
+        finally:
+            server.stop()
+
 
 if __name__ == "__main__":
     unittest.main()
