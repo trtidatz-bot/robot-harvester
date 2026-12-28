@@ -1089,7 +1089,7 @@ class LiveYoloOverlayWorker:
         match_locked_provider: Callable[[], bool] = lambda: False,
         has_clients_provider: Callable[[], bool] = lambda: True,
         is_still_locked_provider: Callable[[], bool] = lambda: False,
-        min_interval_s: float = 0.25,
+        min_interval_s: float = 0.05,
         max_age_s: float = 4.0,
         enabled: bool = True,
     ) -> None:
@@ -1285,10 +1285,11 @@ class LiveYoloOverlayWorker:
                     cv2.putText(frame_bgr, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 0, 0), 3, cv2.LINE_AA)
                     cv2.putText(frame_bgr, label, (x1, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.45, (0, 255, 0), 1, cv2.LINE_AA)
                     drawn_count += 1
+            backend_tag = "ncnn" if getattr(yolo_det, "backend_name", "") == "ncnn" else ("ort" if getattr(yolo_det, "backend_name", "") == "onnxruntime" else "ai")
             if infer_ms > 0.0:
-                hud_text = f"AI: fruit({drawn_count}) {infer_ms:.0f}ms"
+                hud_text = f"AI[{backend_tag}]: fruit({drawn_count}) {infer_ms:.0f}ms"
             else:
-                hud_text = "AI: WARMING..."
+                hud_text = f"AI[{backend_tag}]: WARMING..."
             hud_color = (0, 255, 0)
 
         _draw_text_with_outline(frame_bgr, hud_text, (12, max(20, h - 14)), font_scale=0.52, color=hud_color)

@@ -23,7 +23,19 @@ if (-not (Test-Path -LiteralPath $ModelPath)) {
     exit 1
 }
 
-$FileSizeMB = [Math]::Round(((Get-Item -LiteralPath $ModelPath).Length / 1MB), 2)
+$ModelItem = Get-Item -LiteralPath $ModelPath
+$Ext = $ModelItem.Extension.ToLowerInvariant()
+$FilesToCopy = @($ModelItem.FullName)
+if ($Ext -eq ".param") {
+    $BinPath = [System.IO.Path]::ChangeExtension($ModelItem.FullName, ".bin")
+    if (-not (Test-Path -LiteralPath $BinPath)) {
+        Write-Host "[LOI] Thieu file weights NCNN di kem: $BinPath" -ForegroundColor Red
+        exit 1
+    }
+    $FilesToCopy += $BinPath
+}
+
+$FileSizeMB = [Math]::Round((($FilesToCopy | ForEach-Object { (Get-Item -LiteralPath $_).Length } | Measure-Object -Sum).Sum / 1MB), 2)
 Write-Host "[1/3] Tao thu muc dich tren $RpiHost`: $RemoteDir ..." -ForegroundColor Cyan
 ssh $RpiHost "mkdir -p $RemoteDir"
 if ($LASTEXITCODE -ne 0) {
@@ -31,16 +43,16 @@ if ($LASTEXITCODE -ne 0) {
     exit $LASTEXITCODE
 }
 
-$RemoteModel = "$RemoteDir/fruit_yolo.onnx"
-Write-Host "[2/3] Dang chep $ModelPath ($FileSizeMB MB) -> ${RpiHost}:$RemoteModel ..." -ForegroundColor Cyan
-scp $ModelPath "${RpiHost}:$RemoteModel"
+$RemoteModel = "$RemoteDir/$($ModelItem.Name)"
+Write-Host "[2/3] Dang chep $($FilesToCopy.Count) file ($FileSizeMB MB) -> ${RpiHost}:$RemoteDir/ ..." -ForegroundColor Cyan
+scp @FilesToCopy "${RpiHost}:$RemoteDir/"
 if ($LASTEXITCODE -ne 0) {
     Write-Host "[LOI] scp model that bai." -ForegroundColor Red
     exit $LASTEXITCODE
 }
 
 if (-not $SkipBenchmark) {
-    Write-Host "[3/3] Chay benchmark onnxruntime tren RPi 4B (4 threads, imgsz=640)..." -ForegroundColor Cyan
+    Write-Host "[3/3] Chay benchmark ($($ModelItem.Name)) tren RPi 4B (threads=2, imgsz=640)..." -ForegroundColor Cyan
     ssh $RpiHost "/home/admin/robot_venv/bin/python /home/admin/robot_harvester/vision_rpi/export_yolo_onnx.py --benchmark-only --out $RemoteModel"
     if ($LASTEXITCODE -ne 0) {
         Write-Host "[CANH BAO] Benchmark that bai (kiem tra lai /home/admin/robot_venv va export_yolo_onnx.py tren RPi)." -ForegroundColor Yellow

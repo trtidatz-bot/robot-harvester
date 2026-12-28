@@ -583,6 +583,8 @@ class OnnxYoloFruitDetector:
         self.net = None
         self._ort_session = None
         self._ncnn_net = None
+        self._ncnn_in_name: str = "in0"
+        self._ncnn_out_name: str = "out0"
         self.backend_name: str = "none"
         self.is_loaded = False
         self._last_letterbox: tuple[float, float, float] = (1.0, 0.0, 0.0)
@@ -622,7 +624,7 @@ class OnnxYoloFruitDetector:
             return False
 
         suffix = path.suffix.lower()
-        # 1. NCNN (.param + .bin)
+        # 1. NCNN (.param + .bin) — ARM NEON FP16 tối ưu cho Cortex-A72 (threads=2 nhanh nhất khi chạy kèm 2 camera)
         if suffix == ".param" and path.is_file():
             bin_path = path.with_suffix(".bin")
             if bin_path.is_file():
@@ -631,8 +633,19 @@ class OnnxYoloFruitDetector:
 
                     net = ncnn.Net()
                     net.opt.use_vulkan_compute = False
-                    net.opt.num_threads = 4
+                    net.opt.num_threads = 2
+                    net.opt.use_fp16_packed = True
+                    net.opt.use_fp16_storage = True
+                    net.opt.use_fp16_arithmetic = False
+                    net.opt.use_packing_layout = True
+                    net.opt.use_winograd_convolution = True
+                    net.opt.use_sgemm_convolution = True
+                    net.opt.lightmode = True
                     if net.load_param(str(path)) == 0 and net.load_model(str(bin_path)) == 0:
+                        in_names = list(net.input_names()) if hasattr(net, "input_names") else []
+                        out_names = list(net.output_names()) if hasattr(net, "output_names") else []
+                        self._ncnn_in_name = "in0" if "in0" in in_names else (in_names[0] if in_names else "in0")
+                        self._ncnn_out_name = "out0" if "out0" in out_names else (out_names[-1] if out_names else "out0")
                         self._ncnn_net = net
                         self.model_path = path
                         self.backend_name = "ncnn"
@@ -645,14 +658,16 @@ class OnnxYoloFruitDetector:
         if suffix != ".onnx" or not path.is_file():
             return False
 
-        # 2. ONNX Runtime (ưu tiên chính trên RPi 4B Python 3.13 aarch64)
+        # 2. ONNX Runtime (threads=2 + tắt busy-spin giảm tranh chấp CPU với 2 camera trên RPi 4B)
         try:
             import onnxruntime as ort  # type: ignore
 
             opts = ort.SessionOptions()
-            opts.intra_op_num_threads = 4
+            opts.intra_op_num_threads = 2
             opts.inter_op_num_threads = 1
+            opts.execution_mode = ort.ExecutionMode.ORT_SEQUENTIAL
             opts.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+            opts.add_session_config_entry("session.intra_op.allow_spinning", "0")
             sess = ort.InferenceSession(
                 str(path), sess_options=opts, providers=["CPUExecutionProvider"]
             )
@@ -690,13 +705,14 @@ class OnnxYoloFruitDetector:
         if self.backend_name == "ncnn" and self._ncnn_net is not None:
             import ncnn  # type: ignore
 
+            padded_c = np.ascontiguousarray(padded)
             mat_in = ncnn.Mat.from_pixels(
-                padded, ncnn.Mat.PixelType.PIXEL_BGR2RGB, in_w, in_h
+                padded_c, ncnn.Mat.PixelType.PIXEL_BGR2RGB, in_w, in_h
             )
             mat_in.substract_mean_normalize([], [1.0 / 255.0, 1.0 / 255.0, 1.0 / 255.0])
             ex = self._ncnn_net.create_extractor()
-            ex.input("in0", mat_in)
-            ret, mat_out = ex.extract("out0")
+            ex.input(self._ncnn_in_name, mat_in)
+            ret, mat_out = ex.extract(self._ncnn_out_name)
             if ret != 0:
                 return None
             return np.array(mat_out)
