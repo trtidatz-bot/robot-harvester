@@ -18,6 +18,7 @@ import numpy as np
 from vision_config import (
     ARM_LIFT_Z_MM,
     ARM_ORIGIN_ROBOT_MM,
+    ARUCO_ADAPTIVE_THRESH_MAX,
     ARUCO_CORNER_WIN_SIZE,
     ARUCO_ERROR_CORRECTION_RATE,
     ARUCO_MIN_MARKER_PERIMETER_RATE,
@@ -76,7 +77,7 @@ def build_aruco_detector_params(
     params.minMarkerPerimeterRate = float(min_marker_perimeter_rate)
     params.errorCorrectionRate = float(error_correction_rate)
     params.adaptiveThreshWinSizeMin = 3
-    params.adaptiveThreshWinSizeMax = 23
+    params.adaptiveThreshWinSizeMax = int(ARUCO_ADAPTIVE_THRESH_MAX)
     params.adaptiveThreshWinSizeStep = 4
     return params
 

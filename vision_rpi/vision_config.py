@@ -53,24 +53,30 @@ SUPPORTED_ARUCO_DICTS: tuple[str, ...] = (
 # Họ mã chung mặc định theo PDF
 ARUCO_DICT_NAME: str = "DICT_4X4_100"
 
-# Camera 1 (Logitech C930e/C930c USB — Định danh trái cây Ø80 mm)
+# Camera 1 (Logitech C930e/C930c USB — Kiểm chéo & xuất xứ trái mẫu 30–40 mm; mẫu cuối 28/12/2026)
+# Ô vuông đen hiện tại 14.0 mm (dao động thực tế 14.0–16.0 mm), viền nhựa trắng phủ bì 16.0 mm.
 FRUIT_ARUCO_DICT_NAME: str = ARUCO_DICT_NAME
-FRUIT_ARUCO_SIZE_MM: float = 15.0
+FRUIT_ARUCO_SIZE_MM: float = 14.0
+FRUIT_ARUCO_SIZE_MIN_MM: float = 14.0
+FRUIT_ARUCO_SIZE_MAX_MM: float = 16.0
+FRUIT_ARUCO_PLAQUE_OUTER_MM: float = 16.0
 FRUIT_MARKER_ID_MIN: int = 10
 FRUIT_MARKER_ID_MAX: int = 99
 FRUIT_MARKER_IDS: frozenset[int] = frozenset(range(FRUIT_MARKER_ID_MIN, FRUIT_MARKER_ID_MAX + 1))
 
-# Camera 2 (RPi V1.3 OV5647 CSI — Định danh cây T1..T6 trong khe ray 200 mm)
+# Camera 2 (RPi V1.3 OV5647 CSI — Định danh cây T1..T6; chưa chốt vị trí dán cụ thể)
 TREE_ARUCO_DICT_NAME: str = ARUCO_DICT_NAME
 TREE_ARUCO_SIZE_MM: float = 75.0
 TREE_MARKER_ID_MIN: int = 1
 TREE_MARKER_ID_MAX: int = 6
 TREE_MARKER_IDS: frozenset[int] = frozenset(range(TREE_MARKER_ID_MIN, TREE_MARKER_ID_MAX + 1))
 
-# Tham số mặc định OpenCV DetectorParameters tối ưu cho ArUco
+# Tham số mặc định OpenCV DetectorParameters tối ưu cho ArUco (mẫu nhựa trắng bóng 16 mm)
 ARUCO_CORNER_WIN_SIZE: int = 3
+ARUCO_ADAPTIVE_THRESH_MAX: int = 43
 ARUCO_MIN_MARKER_PERIMETER_RATE: float = 0.01
 ARUCO_ERROR_CORRECTION_RATE: float = 0.4
+ARUCO_STEREO_DEPTH_VERIFY_TOL_MM: float = 90.0
 TREE_ARUCO_MIN_PERIMETER_RATE: float = 0.02
 TREE_CONFIRM_CONSECUTIVE_FRAMES: int = 2
 
@@ -142,10 +148,11 @@ GRIP_DROP_OPEN_DEG: int = 25        # Mở rộng thả trái 105-115 mm
 GRIP_CLOSE_CLAMSHELL_DEG: int = 105 # Đóng kẹp trái 30-40 mm
 
 # Căn chỉnh điểm dừng Stereo: ARM_ORIGIN_ROBOT_MM[1]=+125 nên Y_car_cuối=-125 đưa vai ngang tâm cây
+# Vị trí dán thẻ cây 75x75 mm (ID 1..6) chưa chốt cụ thể -> chỉnh nóng trên Dashboard `/api/camera/pose`.
 TREE_STOP_FINAL_OFFSET_MM: float = -125.0
 TREE_TAG_TO_STOP1_MM: float = 0.0
 TREE_REVISIT_COOLDOWN_MM: float = 500.0
-TREE_MARKER_TO_INDEX: dict[int, int] = {1: 1, 2: 2, 3: 3}
+TREE_MARKER_TO_INDEX: dict[int, int] = {1: 1, 2: 2, 3: 3, 4: 1, 5: 2, 6: 3}
 
 # Giới hạn thời gian trận đấu 2 tầng & an toàn
 MATCH_SOFT_CUTOFF_SEC: int = 220
@@ -174,10 +181,10 @@ TREE_CANOPY_RADIUS_MM: float = 380.0
 # 3 hệ bù lệch tâm từ mặt mã ArUco tới tâm trái Ø80mm (mm):
 # - ARUCO_TO_FRUIT_OFFSET_MARKER_MM: theo hệ trục mặt mã (+X phải, +Y lên, +Z ra ngoài mặt mã)
 # - ARUCO_TO_FRUIT_OFFSET_CAM_MM   : theo hệ trục Camera OpenCV
-# - ARUCO_TO_FRUIT_OFFSET_ROBOT_MM : theo hệ trục Robot Base (+Z hướng lên; vd trái treo dưới mã 45mm -> (0,0,-45))
+# - ARUCO_TO_FRUIT_OFFSET_ROBOT_MM : theo hệ trục Robot Base (+Z hướng lên; mẫu cuối 28/12/2026: trái treo dưới mã ~45-68 mm -> mặc định -55 mm)
 ARUCO_TO_FRUIT_OFFSET_MARKER_MM: tuple[float, float, float] = (0.0, 0.0, 0.0)
 ARUCO_TO_FRUIT_OFFSET_CAM_MM: tuple[float, float, float] = (0.0, 0.0, 0.0)
-ARUCO_TO_FRUIT_OFFSET_ROBOT_MM: tuple[float, float, float] = (0.0, 0.0, 0.0)
+ARUCO_TO_FRUIT_OFFSET_ROBOT_MM: tuple[float, float, float] = (0.0, 0.0, -55.0)
 
 # Phân loại ID theo xuất xứ (None = chưa khóa dải ID sân nhà/đối phương từ BTC)
 HOME_MARKER_IDS: Optional[frozenset[int]] = None
@@ -515,8 +522,45 @@ def save_aruco_config(
 # ==============================================================================
 # 4A. QUẢN LÝ & VALIDATE CẤU HÌNH VỊ TRÍ CAMERA ĐỘNG (`camera_pose_config.json`)
 # ==============================================================================
+def parse_tree_marker_to_index(raw: Any) -> dict[int, int]:
+    """Chuyển chuỗi `'1:1,2:2,3:3,4:1,5:2,6:3'` hoặc dict JSON thành `{marker_id: tree_idx}`."""
+    parsed: dict[int, int] = {}
+    if isinstance(raw, dict):
+        items = list(raw.items())
+    elif isinstance(raw, str):
+        text = raw.strip()
+        if not text:
+            raise ValueError("tree_marker_to_index không được để trống.")
+        items = []
+        for token in text.split(","):
+            tok = token.strip()
+            if not tok:
+                continue
+            if ":" not in tok:
+                raise ValueError(
+                    f"Mục '{tok}' trong tree_marker_to_index phải có dạng '<marker_id>:<tree_idx>'."
+                )
+            k_str, v_str = tok.split(":", 1)
+            items.append((k_str.strip(), v_str.strip()))
+    else:
+        raise ValueError("tree_marker_to_index phải là object JSON hoặc chuỗi 'id:tree,...'.")
+
+    if not items:
+        raise ValueError("tree_marker_to_index không được để trống.")
+
+    for k_raw, v_raw in items:
+        marker_id = int(_parse_number(k_raw, "tree_marker_to_index.key", as_int=True))
+        tree_idx = int(_parse_number(v_raw, "tree_marker_to_index.value", as_int=True))
+        if marker_id < 0:
+            raise ValueError(f"tree_marker_to_index marker_id ({marker_id}) phải >= 0.")
+        if not (1 <= tree_idx <= 12):
+            raise ValueError(f"tree_marker_to_index tree_idx ({tree_idx}) phải nằm trong [1, 12].")
+        parsed[marker_id] = tree_idx
+    return dict(sorted(parsed.items()))
+
+
 def default_camera_pose_config() -> dict[str, Any]:
-    """Cấu hình mặc định độ cao/góc đặt Logitech C930e & tham số Motion-Stereo."""
+    """Cấu hình mặc định độ cao/góc đặt Logitech C930e, Motion-Stereo & căn mã cây động."""
     return {
         "x_mm": float(CAM_DEFAULT_POS_ROBOT_MM[0]),
         "y_mm": float(CAM_DEFAULT_POS_ROBOT_MM[1]),
@@ -531,6 +575,9 @@ def default_camera_pose_config() -> dict[str, Any]:
         "burst_interval_ms": int(BURST_DEFAULT_INTERVAL_MS),
         "yolo_conf": float(YOLO_DEFAULT_CONF),
         "yolo_model_path": "",
+        "tree_tag_to_stop1_mm": float(TREE_TAG_TO_STOP1_MM),
+        "tree_stop_final_offset_mm": float(TREE_STOP_FINAL_OFFSET_MM),
+        "tree_marker_to_index": {str(k): int(v) for k, v in sorted(TREE_MARKER_TO_INDEX.items())},
     }
 
 
@@ -601,6 +648,24 @@ def validate_camera_pose_config(
 
     yolo_model_path = str(merged.get("yolo_model_path", "")).strip()
 
+    tree_tag_to_stop1_mm = float(
+        _parse_number(merged.get("tree_tag_to_stop1_mm", TREE_TAG_TO_STOP1_MM), "tree_tag_to_stop1_mm")
+    )
+    if not (-400.0 <= tree_tag_to_stop1_mm <= 600.0):
+        raise ValueError("tree_tag_to_stop1_mm phải nằm trong [-400.0, 600.0] mm.")
+
+    tree_stop_final_offset_mm = float(
+        _parse_number(
+            merged.get("tree_stop_final_offset_mm", TREE_STOP_FINAL_OFFSET_MM),
+            "tree_stop_final_offset_mm",
+        )
+    )
+    if not (-300.0 <= tree_stop_final_offset_mm <= 300.0):
+        raise ValueError("tree_stop_final_offset_mm phải nằm trong [-300.0, 300.0] mm.")
+
+    raw_tree_map = merged.get("tree_marker_to_index", TREE_MARKER_TO_INDEX)
+    parsed_tree_map = parse_tree_marker_to_index(raw_tree_map)
+
     return {
         "x_mm": round(x_mm, 2),
         "y_mm": round(y_mm, 2),
@@ -615,6 +680,9 @@ def validate_camera_pose_config(
         "burst_interval_ms": burst_interval_ms,
         "yolo_conf": round(yolo_conf, 3),
         "yolo_model_path": yolo_model_path,
+        "tree_tag_to_stop1_mm": round(tree_tag_to_stop1_mm, 1),
+        "tree_stop_final_offset_mm": round(tree_stop_final_offset_mm, 1),
+        "tree_marker_to_index": {str(k): int(v) for k, v in sorted(parsed_tree_map.items())},
     }
 
 

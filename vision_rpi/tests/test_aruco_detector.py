@@ -91,6 +91,9 @@ class TestVisionConfig(unittest.TestCase):
 
     def test_aruco_config_defaults_roundtrip_and_validation(self) -> None:
         from vision_config import (
+            ARUCO_ADAPTIVE_THRESH_MAX,
+            FRUIT_ARUCO_SIZE_MAX_MM,
+            FRUIT_ARUCO_SIZE_MIN_MM,
             default_aruco_config,
             load_aruco_config,
             save_aruco_config,
@@ -99,7 +102,10 @@ class TestVisionConfig(unittest.TestCase):
 
         d = default_aruco_config()
         self.assertEqual(d["cam1_fruit"]["dict_name"], "DICT_4X4_100")
-        self.assertEqual(d["cam1_fruit"]["marker_size_mm"], 15.0)
+        self.assertEqual(d["cam1_fruit"]["marker_size_mm"], 14.0)
+        self.assertLessEqual(FRUIT_ARUCO_SIZE_MIN_MM, d["cam1_fruit"]["marker_size_mm"])
+        self.assertLessEqual(d["cam1_fruit"]["marker_size_mm"], FRUIT_ARUCO_SIZE_MAX_MM)
+        self.assertGreaterEqual(ARUCO_ADAPTIVE_THRESH_MAX, 43)
         self.assertEqual((d["cam1_fruit"]["id_min"], d["cam1_fruit"]["id_max"]), (10, 99))
         self.assertEqual(d["cam2_tree"]["dict_name"], "DICT_4X4_100")
         self.assertEqual(d["cam2_tree"]["marker_size_mm"], 75.0)
@@ -196,8 +202,8 @@ class TestArucoDetector(unittest.TestCase):
     def test_default_filter_and_live_update_config_hot_reload(self) -> None:
         from aruco_detector import ArucoDetector
 
-        frame_tree, calib = self._render_synthetic_marker("DICT_4X4_100", 3, 15.0, (0.0, 0.0, 500.0))
-        frame_fruit, _ = self._render_synthetic_marker("DICT_4X4_100", 42, 15.0, (0.0, 0.0, 500.0))
+        frame_tree, calib = self._render_synthetic_marker("DICT_4X4_100", 3, 14.0, (0.0, 0.0, 500.0))
+        frame_fruit, _ = self._render_synthetic_marker("DICT_4X4_100", 42, 14.0, (0.0, 0.0, 500.0))
         frame_5x5, _ = self._render_synthetic_marker("DICT_5X5_100", 25, 25.0, (0.0, 0.0, 500.0))
 
         det = ArucoDetector(calibration=calib)
@@ -220,9 +226,11 @@ class TestArucoDetector(unittest.TestCase):
         upright, calib_port = self._render_synthetic_marker("DICT_4X4_100", 15, 15.0, gt_tvec, (0.05, 0.06, 0.0), width=1080, height=1920)
         raw = rotate_frame(upright, "90_cw")
         det = ArucoDetector(
+            marker_size_mm=15.0,
             calibration=calib_port,
             portrait_rotation="90_ccw",
             aruco_to_fruit_offset_marker_mm=(0.0, 0.0, -40.0),
+            aruco_to_fruit_offset_robot_mm=(0.0, 0.0, 0.0),
             home_marker_ids={15},
         )
         res = det.detect_multi_frame([raw, raw, np.zeros_like(raw)], min_hits=2)

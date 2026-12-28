@@ -394,6 +394,50 @@ class TestHarvestFsm(unittest.TestCase):
         self.assertIn("arm_linear:-30,-55", io.calls)
         self.assertEqual(fsm.get_status()["picked_count"], 1)
 
+    def test_dynamic_tree_config_update_and_validation(self) -> None:
+        from vision_config import parse_tree_marker_to_index, validate_camera_pose_config
+
+        cfg_str = validate_camera_pose_config(
+            {
+                "tree_tag_to_stop1_mm": 85.0,
+                "tree_stop_final_offset_mm": -140.0,
+                "tree_marker_to_index": "1:1,2:2,3:3,4:1,5:2,6:3",
+            }
+        )
+        self.assertEqual(cfg_str["tree_tag_to_stop1_mm"], 85.0)
+        self.assertEqual(cfg_str["tree_stop_final_offset_mm"], -140.0)
+        self.assertEqual(cfg_str["tree_marker_to_index"]["6"], 3)
+
+        cfg_dict = validate_camera_pose_config({"tree_marker_to_index": {"1": 1, "4": 2, "5": 3}})
+        self.assertEqual(cfg_dict["tree_marker_to_index"], {"1": 1, "4": 2, "5": 3})
+
+        with self.assertRaises(ValueError):
+            parse_tree_marker_to_index("bad_token")
+        with self.assertRaises(ValueError):
+            parse_tree_marker_to_index("1:99")
+
+        io = _FakeHarvestIo(arm_homed=True)
+        pipe = MagicMock(spec=FruitScanPipeline)
+        pipe.get_camera_pose.return_value = cfg_str
+        fsm = HarvestFsmController(io, pipe, sleep_fn=lambda _s: None)
+        self.assertEqual(fsm.cfg.tree_tag_to_stop1_mm, 85.0)
+        self.assertEqual(fsm.cfg.tree_marker_to_index[6], 3)
+        self.assertEqual(fsm._should_stop_for_tree(6), 3)
+
+        fsm.update_tree_config(
+            {
+                "tree_tag_to_stop1_mm": 120.0,
+                "tree_stop_final_offset_mm": -100.0,
+                "tree_marker_to_index": {"4": 1, "5": 2},
+            }
+        )
+        st = fsm.get_status()
+        self.assertEqual(st["tree_tag_to_stop1_mm"], 120.0)
+        self.assertEqual(st["tree_stop_final_offset_mm"], -100.0)
+        self.assertEqual(st["tree_marker_to_index"], {"4": 1, "5": 2})
+        self.assertEqual(fsm._should_stop_for_tree(4), 1)
+        self.assertIsNone(fsm._should_stop_for_tree(1))
+
 
 if __name__ == "__main__":
     unittest.main()

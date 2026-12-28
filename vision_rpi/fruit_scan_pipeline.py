@@ -38,6 +38,7 @@ from vision_config import (
     ARM_ORIGIN_ROBOT_MM,
     ARM_Z_MAX_ROBOT_MM,
     ARM_Z_MIN_ROBOT_MM,
+    ARUCO_STEREO_DEPTH_VERIFY_TOL_MM,
     DEFAULT_CALIB_PATH,
     FRUIT_CLASS_SPECS,
     FRUIT_DETACH_DELTA_R_MM,
@@ -460,13 +461,13 @@ def detect_aruco_in_fruit_roi(
     h, w = frame.shape[:2]
     bx, by, bw, bh = [int(v) for v in bbox_xywh]
     cx, cy = bx + bw * 0.5, by + bh * 0.5
-    half_w = max(48.0, bw * float(roi_scale) * 0.5)
-    half_h = max(64.0, bh * float(roi_scale) * 0.8)
-    # Ưu tiên mở rộng lên phía trên (vì thẻ thường treo trên cuống quả)
+    half_w = max(56.0, bw * float(roi_scale) * 0.75)
+    half_h = max(80.0, bh * float(roi_scale) * 1.0)
+    # Ưu tiên mở rộng mạnh lên phía trên (~3.15*bh) vì thẻ nằm trên dây xanh 30-50 mm + khớp nam châm
     x0 = max(0, int(round(cx - half_w)))
     x1 = min(w, int(round(cx + half_w)))
-    y0 = max(0, int(round(cy - half_h * 1.35)))
-    y1 = min(h, int(round(cy + half_h * 0.75)))
+    y0 = max(0, int(round(cy - half_h * 1.75)))
+    y1 = min(h, int(round(cy + half_h * 0.65)))
     if (x1 - x0) < 24 or (y1 - y0) < 24:
         return None, None
 
@@ -725,7 +726,7 @@ def triangulate_stereo_views(
             for vi, o in zip(v_indices, obs_seq):
                 if o.aruco_depth_mm is not None:
                     p_cam_vi = t_cw_list[vi][:3, :3] @ p_robot + t_cw_list[vi][:3, 3]
-                    if abs(float(p_cam_vi[2]) - float(o.aruco_depth_mm)) < 60.0:
+                    if abs(float(p_cam_vi[2]) - float(o.aruco_depth_mm)) < float(ARUCO_STEREO_DEPTH_VERIFY_TOL_MM):
                         aruco_verified = True
                         break
 

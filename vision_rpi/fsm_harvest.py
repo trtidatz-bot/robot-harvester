@@ -76,6 +76,7 @@ from vision_config import (
     TREE_STOP_FINAL_OFFSET_MM,
     TREE_TAG_TO_STOP1_MM,
     TUBE_DROP_POSE_DEG,
+    parse_tree_marker_to_index,
     rotate_frame,
     solve_arm_ik_mk2,
 )
@@ -208,6 +209,24 @@ class HarvestFsmController:
         self._deposit_strategy: Optional[Callable[[], bool]] = None
         self._unload_strategy: Optional[Callable[[int], bool]] = None
 
+        if config is None and hasattr(self.pipeline, "get_camera_pose"):
+            try:
+                self.update_tree_config(self.pipeline.get_camera_pose())
+            except Exception:
+                pass
+
+    def update_tree_config(self, pose_cfg: dict[str, Any]) -> None:
+        """Cập nhật nóng thông số căn dừng mã cây (`tree_tag_to_stop1_mm`, `tree_stop_final_offset_mm`, mapping ID)."""
+        if not isinstance(pose_cfg, dict):
+            return
+        with self._lock:
+            if "tree_tag_to_stop1_mm" in pose_cfg and pose_cfg["tree_tag_to_stop1_mm"] is not None:
+                self.cfg.tree_tag_to_stop1_mm = float(pose_cfg["tree_tag_to_stop1_mm"])
+            if "tree_stop_final_offset_mm" in pose_cfg and pose_cfg["tree_stop_final_offset_mm"] is not None:
+                self.cfg.tree_stop_final_offset_mm = float(pose_cfg["tree_stop_final_offset_mm"])
+            if "tree_marker_to_index" in pose_cfg and pose_cfg["tree_marker_to_index"] is not None:
+                self.cfg.tree_marker_to_index = parse_tree_marker_to_index(pose_cfg["tree_marker_to_index"])
+
     def set_deposit_strategy(self, fn: Callable[[], bool]) -> None:
         """Gắn hàm thả trái vào thùng tùy biến sau khi chốt CAD thùng chứa."""
         self._deposit_strategy = fn
@@ -260,6 +279,9 @@ class HarvestFsmController:
                 "last_tree_id": self._last_tree_id,
                 "grasped_in_hand": self._grasped_in_hand,
                 "detach_mode": self.cfg.detach_mode,
+                "tree_tag_to_stop1_mm": round(float(self.cfg.tree_tag_to_stop1_mm), 1),
+                "tree_stop_final_offset_mm": round(float(self.cfg.tree_stop_final_offset_mm), 1),
+                "tree_marker_to_index": {str(k): int(v) for k, v in sorted(self.cfg.tree_marker_to_index.items())},
                 "last_action": self._last_action_desc,
                 "last_abort_reason": self._last_abort_reason,
                 "last_error": self._last_error,

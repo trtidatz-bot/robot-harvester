@@ -376,6 +376,7 @@ class CameraPoseConfigController:
         scan_pipeline=None,
         aruco_detector=None,
         fusion_engine=None,
+        fsm_controller=None,
     ) -> None:
         self._lock = threading.Lock()
         self.config_path = Path(config_path)
@@ -387,8 +388,16 @@ class CameraPoseConfigController:
         self._scan_pipeline = scan_pipeline
         self._aruco_detector = aruco_detector
         self._fusion_engine = fusion_engine
+        self._fsm_controller = fsm_controller
 
-    def bind(self, *, scan_pipeline=None, aruco_detector=None, fusion_engine=None) -> None:
+    def bind(
+        self,
+        *,
+        scan_pipeline=None,
+        aruco_detector=None,
+        fusion_engine=None,
+        fsm_controller=None,
+    ) -> None:
         with self._lock:
             if scan_pipeline is not None:
                 self._scan_pipeline = scan_pipeline
@@ -396,6 +405,8 @@ class CameraPoseConfigController:
                 self._aruco_detector = aruco_detector
             if fusion_engine is not None:
                 self._fusion_engine = fusion_engine
+            if fsm_controller is not None:
+                self._fsm_controller = fsm_controller
 
     def get_config(self) -> dict[str, Any]:
         with self._lock:
@@ -438,6 +449,10 @@ class CameraPoseConfigController:
             pipe = self._scan_pipeline
             ar_det = self._aruco_detector
             fus = self._fusion_engine
+            fsm_ctrl = self._fsm_controller
+
+        if fsm_ctrl is not None and hasattr(fsm_ctrl, "update_tree_config"):
+            fsm_ctrl.update_tree_config(saved)
 
         if pipe is not None:
             pipe.update_camera_pose(saved)
@@ -2527,6 +2542,7 @@ def run(argv: Optional[list[str]] = None) -> int:
         pipeline=scan_pipeline,
         on_state_change=lambda _st: uart_reporter.notify_state_change() if uart_reporter is not None else None,
     )
+    camera_pose_ctrl.bind(fsm_controller=fsm_controller)
     fsm_controller.start()
 
     def _is_match_active_now() -> bool:

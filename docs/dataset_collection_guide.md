@@ -16,7 +16,7 @@ Khảo sát 23 ảnh/video mẫu và đợt chụp thực tế cho thấy có **
 |---:|---|---|---:|---:|
 | **`0: fruit`** | `pumpkin` (bí ngô), `persimmon` (hồng), `mango` (xoài), `bell_pepper` (ớt chuông vàng) | Bí ngô dẹt cam bóng; hồng vàng–cam–đỏ có đài xanh; xoài vàng thuôn; ớt chuông vàng có múi (hiếm hơn) | `~28–42 mm` (đại diện `Ø~35 mm`) | **`-3.0 mm`** |
 
-- **Cách treo:** Mỗi trái treo bằng dây xanh cứng mảnh kèm **khớp nam châm hình trụ** và **thẻ cứng `ArUco 15×15 mm` (`DICT_4X4_100`, `ID 10–99`)**. Thẻ có thể **xoay `360°` tự do** và lệch tâm động so với thân quả → KHÔNG thể dùng duy nhất `solvePnP` thẻ ArUco để định vị 3D.
+- **Cách treo (mẫu cuối `28/12/2026`):** Từ trên xuống gồm `Dây xanh trên (cành)` → **thẻ nhựa trắng phủ bì `16×16 mm` / ô vuông đen `ArUco 14×14 mm` (dao động `14–16 mm`, `DICT_4X4_100`, `ID 10–99`)** → **khớp nam châm hình trụ** → **`Nắp trụ dưới LÀ NAM CHÂM` đi chung với trái** + `dây xanh dưới (~30–50 mm)` → `Trái mẫu bóng 30–40 mm`. Thẻ **ở lại trên cây sau khi hái** và xoay `360°` tự do, lệch tâm động (`~45–68 mm` trên mặt phẳng đứng) → KHÔNG thể dùng duy nhất `solvePnP` thẻ ArUco để định vị 3D.
 - **Nhiễu giữ nguyên trên cây (KHÔNG tính là trái hái):** Chùm quả **cherry / berry đỏ trang trí** (`8–12 mm`) gắn chết lên cành và bông tuyết trắng sẽ giữ nguyên khi thi đấu → **TUYỆT ĐỐI KHÔNG gán nhãn** (để file `.txt` rỗng trong `A3_hard_negatives`).
 
 ### 1.2. Vì sao BẮT BUỘC xoay dọc Camera `Portrait (90_cw)` & giữ `imgsz = 640`?
@@ -51,7 +51,7 @@ flowchart LR
 - [ ] **2. Xoay dọc thân camera theo đúng chiều `90_cw` đã chốt:** nhìn thẳng vào mặt ống kính thấy chữ **`logitech` ở TRÊN**, `HD 1080p` ở DƯỚI, chân kẹp bên **PHẢI**; đặt cố định ở độ cao **`400–450 mm`** so với mặt sàn giả lập (đỉnh ray `Z = 60 mm`). Kiểm tra **đã bóc sạch seal nilon** trên mặt kính ống kính.
 - [ ] **3. Lau sạch mặt kính ống kính** bằng khăn vi sợi (tránh quầng sáng giả lên quả bóng).
 - [ ] **4. Dán thước dây / thước kẻ thẳng dài `>= 400 mm`** trên bàn song song với mặt tán cây, đánh dấu sẵn 3 vạch **`-150 mm`**, **`0 mm`**, **`+150 mm`** phục vụ trượt góc ngang (và nhóm `B_verify_3d_gt`).
-- [ ] **5. Chuẩn bị cây thông thật** treo đầy đủ các loại trái mẫu (bí ngô, hồng, xoài, ớt chuông vàng — gộp thành `0: fruit`), chùm cherry/berry đỏ trang trí, tuyết trắng, thẻ `ArUco 15×15 mm` gắn trên dây + khớp nam châm.
+- [ ] **5. Chuẩn bị cây thông thật** treo đầy đủ các loại trái mẫu (bí ngô, hồng, xoài, ớt chuông vàng — gộp thành `0: fruit`), chùm cherry/berry đỏ trang trí, tuyết trắng, thẻ nhựa trắng `16×16 mm` / ô đen `ArUco 14×14 mm (14–16 mm)` gắn phía trên khớp nam châm (**nắp dưới là nam châm** + dây xanh `30–50 mm`).
 - [ ] **6. Chuẩn bị đèn chiếu phụ (nếu có)** để tạo đủ 3 điều kiện ánh sáng cho nhóm `A2` (đèn phòng bình thường, đèn rọi tạo lóa bóng, ánh sáng yếu/ngược sáng).
 
 ### 2.2. Chạy công cụ `collect_dataset.py` trên Windows Laptop (nhóm A1, A2, A3, B)
@@ -66,7 +66,7 @@ python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out d
 | Phím | Chức năng | Ghi chú sử dụng |
 |---|---|---|
 | **`1`** | Chọn nhóm `A1_tree_fruits` | Trái trên cây (gộp `0: fruit`), 3 tầng cao, 3 cự ly |
-| **`2`** | Chọn nhóm `A2_aruco_magnet_light` | Trái kèm ArUco `15×15 mm` xoay `360°`, nam châm, đa ánh sáng |
+| **`2`** | Chọn nhóm `A2_aruco_magnet_light` | Bộ treo cuối: thẻ trắng `16 mm` / ô đen ArUco `14–16 mm` trên khớp nam châm + dây xanh `30–50 mm` + trái bóng `30–40 mm`, đa ánh sáng |
 | **`3`** | Chọn nhóm `A3_hard_negatives` | Nền KHÔNG có trái (berry đỏ, tuyết, nam châm lẻ, thùng màu) |
 | **`4`** | Chọn nhóm `B_verify_3d_gt` | Tự khóa `Auto-Burst`; mỗi lần nhấn `SPACE` chụp 2 ảnh burst cách `350 ms` |
 | **`SPACE`** | Chụp tay | Khuyên dùng khi căn đúng góc/độ cao hoặc chụp nhóm `4` |
@@ -118,7 +118,7 @@ python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out d
   1. **Sáng trắng chuẩn phòng:** giống điều kiện đèn huỳnh quang/LED bình thường.
   2. **Lóa bóng trực diện (Specular glare):** chiếu đèn bàn/đèn điện thoại hơi xiên để tạo đốm trắng bóng trên vỏ nhựa của quả.
   3. **Ánh sáng yếu / ngược sáng nhẹ:** tắt bớt đèn hoặc chụp lệch về phía cửa sổ/đèn sau tán cây.
-- **Xoay thẻ `ArUco 15×15 mm`:** Chụp cả lúc thẻ quay chính diện, nghiêng cạnh `45–75°`, úp mặt sau trắng, đung đưa lệch hẳn sang bên cạnh quả.
+- **Xoay thẻ `ArUco 14–16 mm` (viền trắng `16 mm`):** Chụp bộ treo cuối đầy đủ (thẻ ở trên khớp nam châm, nắp dưới nam châm + dây xanh `30–50 mm` + trái bóng `30–40 mm`), cả lúc thẻ quay chính diện, nghiêng cạnh `45–75°`, úp mặt sau trắng, đung đưa lệch hẳn sang bên.
 
 ### 3.4. Nhóm `A3_hard_negatives` (50 – 100 ảnh — BẮT BUỘC)
 **Tuyệt đối không để sót trái thật (`fruit`: bí ngô, hồng, xoài, ớt chuông vàng) lọt vào khung ảnh nhóm này!**
@@ -126,7 +126,7 @@ python vision_rpi/collect_dataset.py --index 1 --rotate 90_cw --focus 30 --out d
 | Loại nền dễ gây nhầm | Số lượng gợi ý | Lý do |
 |---|---:|---|
 | Cây thông trống có **chùm quả cherry / berry đỏ trang trí** & tuyết trắng | `20–35 ảnh` | Cherry/berry đỏ rất giống màu nóng của trái thật ở cự ly xa |
-| **Dây treo + đầu nam châm xám + thẻ ArUco lẻ** (chưa treo trái) | `10–20 ảnh` | Ngăn model nhận nhầm thẻ/nam châm là quả |
+| **Đã giật trái — chỉ còn thẻ ArUco + nam châm + dây xanh trên cây** | `15–25 ảnh` | **Bắt buộc (`28/12/2026`):** vì thẻ ở lại trên cây sau khi hái, ngăn model nhận nhầm thẻ/nam châm lẻ là quả |
 | **Ray thép, nền sàn, thùng đỏ / xanh / vàng, ngàm kẹp** | `15–30 ảnh` | Tránh báo giả khi quay camera ngang thùng giao trái/mép sân |
 | **Bàn tay người hoặc vật bóng màu cam/vàng** | `5–15 ảnh` | Tăng độ bền vững khi có thay đổi nền lúc test/thi |
 
@@ -156,7 +156,7 @@ Vì **YOLO + OpenCV + Motion-Stereo** là trục định vị 3D chính (còn `A
 | Đợt | Điều kiện | Khối lượng chụp | Công việc gán nhãn & Train |
 |---|---|---|---|
 | **Đợt 1** *(làm ngay hôm nay — ~85% khối lượng)* | **Chưa cần thẻ ArUco thật** | • Trọn vẹn **`A1_tree_fruits`** (`150–300 ảnh`), **`A3_hard_negatives`** (`50–100 ảnh`: berry đỏ, tuyết, dây/nam châm, thùng màu), **`B_verify_3d_gt`** (`5–8 bộ` đo thước 3D), **`C_cam2_ov5647`** (`15–30 ảnh`).<br>• Với **`A2`**: cắt tạm vài **mảnh giấy trắng cứng `~18×18 mm` tô nét bút lông đen** luồn vào dây sát quả để giả lập che khuất cục bộ + chụp đủ 3 chế độ ánh sáng (thường / lóa bóng / tối nhẹ). | Gán nhãn & train ngay bản **YOLO v1 (`best_v1.pt`)** → xuất ONNX kiểm chứng 3D trên RPi 4B luôn (giữ nguyên toàn bộ ảnh Đợt 1!). |
-| **Đợt 2** *(khi đã in & gắn `ArUco 15×15 mm` thật — chỉ ~5 phút)* | Đã có thẻ ArUco thật đục lỗ luồn dây | • Chụp bổ sung **`40–60 ảnh`** trái có thẻ ArUco thật (xoay `0–360°`, che 1 phần quả) vào `A2_aruco_magnet_light/`.<br>• Chụp bổ sung **`10–15 ảnh`** thẻ ArUco lẻ (không có trái) vào `A3_hard_negatives/`. | Gộp vào bộ ảnh Đợt 1 và **fine-tune `20–30` epoch từ `best_v1.pt`**, đồng thời đo tỷ lệ đọc `detect_aruco_in_fruit_roi()` thực tế ở `400–930 mm`. |
+| **Đợt 2** *(khi đã in & gắn thẻ `ArUco 14–16 mm` thật — chỉ ~5 phút)* | Đã có thẻ ArUco thật (`16 mm` phủ bì, ô đen `14–16 mm`) trên khớp nam châm | • Chụp bổ sung **`40–60 ảnh`** trái theo bộ treo cuối (thẻ ở trên khớp nam châm, nắp dưới nam châm + dây xanh `30–50 mm`, xoay `0–360°`) vào `A2_aruco_magnet_light/`.<br>• Chụp bổ sung **`15–25 ảnh`** trạng thái **đã giật trái, chỉ còn thẻ ArUco + nam châm trên cây** vào `A3_hard_negatives/`. | Gộp vào bộ ảnh Đợt 1 và **fine-tune `20–30` epoch từ `best_v1.pt`**, đồng thời đo tỷ lệ đọc `detect_aruco_in_fruit_roi()` thực tế ở `400–930 mm`. |
 
 **Lệnh fine-tune nhanh Đợt 2 từ `best_v1.pt`:**
 ```bash

@@ -100,12 +100,16 @@ class TestFruitVisionFusion(unittest.TestCase):
         frame = np.full((1080, 1920, 3), (32, 125, 34), dtype=np.uint8)
         fx, cx0, cy0 = float(calib.camera_matrix[0, 0]), float(calib.camera_matrix[0, 2]), float(calib.camera_matrix[1, 2])
         cv2.circle(frame, (int(round(cx0 + (-120.0) * fx / 500.0)), int(round(cy0 + (-15.0) * fx / 500.0))), int(round(fx * 40.0 / 500.0)), (25, 35, 220), -1, cv2.LINE_AA)
-        _draw_aruco_at(frame, calib, "DICT_4X4_100", 11, 15.0, (-120.0, -55.0, 500.0))
-        _draw_aruco_at(frame, calib, "DICT_4X4_100", 12, 15.0, (160.0, -30.0, 520.0))
+        _draw_aruco_at(frame, calib, "DICT_4X4_100", 11, 14.0, (-120.0, -55.0, 500.0))
+        _draw_aruco_at(frame, calib, "DICT_4X4_100", 12, 14.0, (160.0, -30.0, 520.0))
         cv2.circle(frame, (int(round(cx0)), int(round(cy0 + 90))), 78, (20, 210, 235), -1, cv2.LINE_AA)
 
         engine = VisionFusionEngine(
-            aruco_detector=ArucoDetector(calibration=calib, home_marker_ids={11, 12}),
+            aruco_detector=ArucoDetector(
+                calibration=calib,
+                home_marker_ids={11, 12},
+                aruco_to_fruit_offset_robot_mm=(0.0, 0.0, 0.0),
+            ),
             fruit_detector=FruitDetector(calibration=calib),
         )
         targets, markers, fruits, fq = engine.detect_and_fuse(frame)
@@ -128,10 +132,10 @@ class TestFruitVisionFusion(unittest.TestCase):
         frame = np.full((1080, 1920, 3), (28, 60, 28), dtype=np.uint8)
         u_ball, v_ball, r_ball = int(round(cx0 - 100.0 * fx / 500.0)), int(round(cy0 + 5.0 * fx / 500.0)), int(round(fx * 40.0 / 500.0))
         cv2.circle(frame, (u_ball, v_ball), r_ball, (185, 185, 190), -1, cv2.LINE_AA)
-        _draw_aruco_at(frame, calib, "DICT_4X4_100", 13, 15.0, (-100.0, -50.0, 500.0))
-        _draw_aruco_at(frame, calib, "DICT_4X4_100", 14, 15.0, (190.0, -20.0, 520.0))
+        _draw_aruco_at(frame, calib, "DICT_4X4_100", 13, 14.0, (-100.0, -50.0, 500.0))
+        _draw_aruco_at(frame, calib, "DICT_4X4_100", 14, 14.0, (190.0, -20.0, 520.0))
 
-        det = ArucoDetector(calibration=calib)
+        det = ArucoDetector(calibration=calib, aruco_to_fruit_offset_robot_mm=(0.0, 0.0, 0.0))
         markers = det.detect(frame)
         m13 = next(m for m in markers if m.marker_id == 13)
         self.assertIsNotNone(verify_circle_near_marker(frame, m13, calib))

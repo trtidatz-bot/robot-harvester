@@ -174,8 +174,8 @@
             <select id="c1-dict" data-standby-ctrl="1" data-aruco-input="1"></select>
           </label>
           <label class="field">
-            <span>Cạnh đen (mm)</span>
-            <input id="c1-size" type="number" min="5" max="300" step="0.5" value="15" data-standby-ctrl="1" data-aruco-input="1">
+            <span>Ô đen (mm, 14..16; trắng 16)</span>
+            <input id="c1-size" type="number" min="5" max="300" step="0.5" value="14" data-standby-ctrl="1" data-aruco-input="1">
           </label>
           <label class="field">
             <span>ID min</span>
@@ -312,6 +312,18 @@
         <label class="field">
           <span>YOLO Conf (0.15..0.95)</span>
           <input id="p-conf" type="number" min="0.15" max="0.95" step="0.05" value="0.45" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Tag cây &rarr; Stop1 (mm)</span>
+          <input id="p-tree-tag-stop1" type="number" min="-400" max="600" step="5" value="0" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field">
+          <span>Offset dừng cuối (mm)</span>
+          <input id="p-tree-final-offset" type="number" min="-300" max="300" step="5" value="-125" data-standby-ctrl="1" data-pose-input="1">
+        </label>
+        <label class="field" style="grid-column: span 2;">
+          <span>Ánh xạ ID cây (VD 1:1,2:2,3:3,4:1,5:2,6:3)</span>
+          <input id="p-tree-map" type="text" value="1:1,2:2,3:3,4:1,5:2,6:3" data-standby-ctrl="1" data-pose-input="1">
         </label>
       </div>
     </div>
@@ -463,6 +475,14 @@
       if (cfg.burst_frames != null) document.getElementById("p-burst").value = cfg.burst_frames;
       if (cfg.burst_interval_ms != null) document.getElementById("p-burst-ms").value = cfg.burst_interval_ms;
       if (cfg.yolo_conf != null) document.getElementById("p-conf").value = cfg.yolo_conf;
+      if (cfg.tree_tag_to_stop1_mm != null) document.getElementById("p-tree-tag-stop1").value = cfg.tree_tag_to_stop1_mm;
+      if (cfg.tree_stop_final_offset_mm != null) document.getElementById("p-tree-final-offset").value = cfg.tree_stop_final_offset_mm;
+      if (cfg.tree_marker_to_index && typeof cfg.tree_marker_to_index === "object") {
+        const entries = Object.keys(cfg.tree_marker_to_index)
+          .sort(function(a, b) { return Number(a) - Number(b); })
+          .map(function(k) { return k + ":" + cfg.tree_marker_to_index[k]; });
+        document.getElementById("p-tree-map").value = entries.join(",");
+      }
       document.getElementById("b-pose-badge").textContent =
         "Z=" + Number(cfg.z_mm ?? 425).toFixed(0) + " mm | Pitch=" + Number(cfg.pitch_deg ?? 18).toFixed(1) + "\u00B0";
     }
@@ -497,7 +517,10 @@
         stereo_num_stops: Number(document.getElementById("p-stops").value),
         burst_frames: Number(document.getElementById("p-burst").value),
         burst_interval_ms: Number(document.getElementById("p-burst-ms").value),
-        yolo_conf: Number(document.getElementById("p-conf").value)
+        yolo_conf: Number(document.getElementById("p-conf").value),
+        tree_tag_to_stop1_mm: Number(document.getElementById("p-tree-tag-stop1").value),
+        tree_stop_final_offset_mm: Number(document.getElementById("p-tree-final-offset").value),
+        tree_marker_to_index: document.getElementById("p-tree-map").value
       };
       try {
         const res = await fetch("/api/camera/pose", {

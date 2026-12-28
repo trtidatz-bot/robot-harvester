@@ -227,7 +227,7 @@ class TestDualCameraAndServer(unittest.TestCase):
                 code_rst, res_rst = _http_post_json(f"{base}/api/aruco/config", {"reset_defaults": True})
                 self.assertEqual(code_rst, 200)
                 self.assertEqual(res_rst["config"]["cam1_fruit"]["dict_name"], "DICT_4X4_100")
-                self.assertEqual(res_rst["config"]["cam1_fruit"]["marker_size_mm"], 15.0)
+                self.assertEqual(res_rst["config"]["cam1_fruit"]["marker_size_mm"], 14.0)
                 self.assertEqual(res_rst["config"]["cam2_tree"]["marker_size_mm"], 75.0)
                 self.assertEqual(cam1_det.dict_name, "DICT_4X4_100")
                 self.assertEqual(cam2_wrk.id_max, 6)

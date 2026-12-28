@@ -468,11 +468,13 @@ def refine_fruit_centroid_opencv(
     hsv = cv2.cvtColor(roi, cv2.COLOR_BGR2HSV)
     h_ch, s_ch, v_ch = cv2.split(hsv)
 
-    # Loại bỏ nền xanh lá thông (H 35..95) và vùng chói bóng trắng (V > 240, S < 45)
+    # Loại bỏ nền xanh lá thông (H 35..95), dây treo xanh dương, nắp nam châm xám/trắng và vùng chói/tối
     green_mask = (h_ch >= 35) & (h_ch <= 95) & (s_ch > 45)
+    blue_wire_mask = (h_ch >= 96) & (h_ch <= 135) & (s_ch > 70) & (v_ch > 45)
+    neutral_cap_mask = (s_ch < 38) & (v_ch > 150)
     glare_mask = (v_ch > 240) & (s_ch < 45)
     dark_mask = v_ch < 30
-    fg = (~(green_mask | glare_mask | dark_mask)).astype(np.uint8) * 255
+    fg = (~(green_mask | blue_wire_mask | neutral_cap_mask | glare_mask | dark_mask)).astype(np.uint8) * 255
 
     # Lọc nhẹ giữ vùng màu nóng đặc trưng cho trái mẫu (bí ngô/hồng/xoài/ớt chuông) nếu có đủ pixel màu
     cls_lower = str(fruit_class).lower()

@@ -146,7 +146,7 @@ Bạn là **Kỹ sư Cơ khí thực chiến** chuyên thiết kế robot trên 
 - **Trụ nâng & Tay MK2 v2:**
   - Trụ nâng **`470 mm`** (chia 2 đoạn `235 + 235 mm`, `Tower_Lower_235` + `Tower_Upper_235` tại `X = 0, Y = +125`), có gân cung lõm tăng cứng, cửa sổ stadium, cửa sổ dây đai GT2 và vấu gá công tắc hành trình `KW12-3 #0` (Base Yaw).
   - Tay EEZYbotARM MK2 v2 gồm 2 khâu **`L1 = 310 mm, L2 = 345 mm, L_grip = 105 mm`** (4 khâu hình bình hành kép giữ ngàm nằm ngang, $Z_{\text{shoulder}} = 675\text{ mm}$ khi Hub ngồi trên vòng bi `51106` tại `Z = 625 mm`), đủ biên thực hiện **nhấc thẳng trục Z `+2.5 cm` tháo móc** và gập sâu `θ2 = -112°` vào thùng `Storage_Bin_3Lane`.
-  - **Ngàm kẹp chữ C:** Mở rộng lên **`105–115 mm`** (lọt lòng hữu dụng `>= 95 mm` sau khi dán mút EVA) để ôm gọn trái **`Ø80 mm`** gắn **`ArUco 15×15 mm`** (`DICT_4X4_100`, `ID 10–99`).
+  - **Ngàm kẹp chữ C:** Mở rộng `105–115 mm` (lót **mút EVA bắt buộc** vì trái mẫu `30–40 mm` thực tế rất bóng/trơn; chế độ Clamshell mở hẹp `60°` ≈ `65–75 mm`). Lưu ý mẫu cuối `28/12/2026`: **nắp trụ dưới đi chung với trái là nam châm** + dây xanh `30–50 mm`, còn thẻ nhựa trắng **`16×16 mm` / ô đen `ArUco 14×14 mm` (`14–16 mm`)** ở lại trên cây.
 - **Động cơ & Truyền động:**
   - Khớp **Vai (`1.04a`)** & **Khuỷu (`1.04b`)**: Dùng `NEMA 17 + hộp số hành tinh 1:14` (`42HS4013A4-XG14`, mặt bích `42×42 mm`).
   - **Đế xoay (`1.05`)**: Dùng `NEMA 17 17HS4401-22B` + bộ truyền đai GT2 `1:3` (`20T` → `60T`, đai vòng kín `2GT-280`) + vòng bi chà **`51106`** (`30×47×11 mm`).
@@ -161,12 +161,13 @@ Bạn là **Kỹ sư Cơ khí thực chiến** chuyên thiết kế robot trên 
 
 ### 6.4. Thùng chứa 3 làn v2 (`Storage_Bin_3Lane.ipt`) & Giao trái bằng Cánh tay
 - **Đã hoàn thiện `Storage_Bin_3Lane.ipt` (`300 × 167 × 250 mm`, `Y = -250..-83`, `Z = 150..400 mm`):** Đặt trên `Base_Deck_Bin_1_3.ipt` ở 1/3 sau khung xe, gồm **3 làn dốc `14°`** (dán decal trơn) tự dồn trái về mặt trước `+Y` có 3 vòm lấy trái (không dùng cửa xả hay servo xả riêng) để tay MK2 v2 gập sâu `θ2 = -112°` gắp từng trái giao trực tiếp vào ống `Ø250 mm`.
+- **CẢNH BÁO MẪU CUỐI `28/12/2026`:** Nắp trụ dưới đi chung với trái sau khi tách **là nam châm** kèm dây xanh `30–50 mm` → nguy cơ **hút dính chùm nam châm & vướng dây trên dốc `14°`** (dễ kéo dính `2–3` trái khi gắp vào ống `Ø250 mm`). Cần test thả thực tế hoặc bổ sung vách ngăn/lót khử dính/tăng góc dốc khi chốt CAD thùng.
 - **Kết cấu chờ trên `Base_Deck_Bin_1_3.ipt`:**
   1. Lưới lỗ chờ đai ốc đồng cấy nhiệt `M4` (`40 × 40 mm`) trên `Base_Deck_Bin_1_3.ipt` (đã bỏ rãnh dây `TCRT5000`).
   2. Khoảng thoáng đáy thùng cao hơn mặt trên thanh giằng ngang (`Z_deck ≈ 209 mm` trên Base 2 tầng `merging.iam` [v2 cũ `150 mm`], `Z_belly ≈ 67,5 mm` > `Z_rail_top = 60 mm`).
 
 ### 6.5. Thị giác & Cân bằng trọng tâm
-- **Gá Camera đọc ArUco cây (`Camera RPi V1.3 OV5647 5MP` + `20 LED MicroUSB 5V`):** Bố trí ở bụng/hông trước khung nhìn xuống khe ray `200 mm` (cự ly `~10–25 cm`, thoáng giằng `30 mm`), đảm bảo chiều dài **cáp CSI `<= 15–20 cm`** tới `RPi 4B` (vỏ nhôm 2 quạt, luồn qua khe CSI có băng keo cách điện, đi xa dây động lực `IBT-2`).
+- **Gá Camera đọc ArUco cây (`Camera RPi V1.3 OV5647 5MP` + `20 LED MicroUSB 5V`):** Vì **chưa chốt vị trí dán cụ thể mã `ArUco 75×75 mm` cây** (sàn khe `200 mm` hay dán đứng hông/chân cây), thiết kế gá **có khớp xoay chỉnh góc linh hoạt**, đảm bảo chiều dài **cáp CSI `<= 15–20 cm`** tới `RPi 4B` (vỏ nhôm 2 quạt, luồn qua khe CSI có băng keo cách điện, đi xa dây động lực `IBT-2`).
 - **Gá Camera chính Eye-to-Hand (`Logitech C930e/C930c`):** Gắn cứng trên khung/trụ không rung lắc, không bị tay che khuất ở tư thế `SAFE_FOLD`.
 - **Đi dây & Đối trọng:** Chừa rãnh/ngàm đi dây gọn cho `3× KW12-3` (`NC -> GND`, 2 lõi xoắn đôi về `GPIO1/2/19`) và tạo **hốc đặt đối trọng thép ở mép ngoài đáy khung** (bù trọng lượng 4 bánh xe in 3D PETG nhẹ, hạ trọng tâm tối đa chống lật).
 

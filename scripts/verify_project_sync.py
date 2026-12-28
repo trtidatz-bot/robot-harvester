@@ -268,7 +268,10 @@ def check_docs_and_config_parity(root: Path = REPO_ROOT) -> list[str]:
         py_src = _read_text(vcfg_py)
         for const, expected in (
             ("TREE_ARUCO_SIZE_MM", "75.0"),
-            ("FRUIT_ARUCO_SIZE_MM", "15.0"),
+            ("FRUIT_ARUCO_SIZE_MM", "14.0"),
+            ("FRUIT_ARUCO_PLAQUE_OUTER_MM", "16.0"),
+            ("ARUCO_ADAPTIVE_THRESH_MAX", "43"),
+            ("ARUCO_STEREO_DEPTH_VERIFY_TOL_MM", "90.0"),
             ("TREE_MARKER_ID_MIN", "1"),
             ("TREE_MARKER_ID_MAX", "6"),
             ("FRUIT_MARKER_ID_MIN", "10"),

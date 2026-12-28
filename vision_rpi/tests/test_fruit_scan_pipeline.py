@@ -487,6 +487,40 @@ class TestFruitScanPipeline(unittest.TestCase):
         finally:
             server.stop()
 
+    def test_roi_aruco_covers_high_marker_and_filters_blue_wire_cap(self) -> None:
+        from aruco_detector import ArucoDetector
+        from fruit_detector import refine_fruit_centroid_opencv
+        from fruit_scan_pipeline import detect_aruco_in_fruit_roi
+        from vision_config import default_c930e_calibration
+
+        # Tái hiện mẫu treo cuối: thẻ ArUco 14 mm nằm cao ~2.3*bh phía trên tâm trái do dây xanh + nam châm
+        calib = default_c930e_calibration(1080, 1920)
+        canvas = np.full((1920, 1080, 3), (30, 80, 30), dtype=np.uint8)
+        fx, cx0, cy0 = float(calib.camera_matrix[0, 0]), float(calib.camera_matrix[0, 2]), float(calib.camera_matrix[1, 2])
+        # Vẽ thẻ DICT_4X4_100 ID 18 tại vị trí trên cao (cách tâm quả ~230 px -> ~2.3*bh khi bh=100)
+        dictionary = cv2.aruco.getPredefinedDictionary(cv2.aruco.DICT_4X4_100)
+        m_px, b_px = 42, 6
+        patch = np.full((m_px + 2 * b_px, m_px + 2 * b_px), 255, dtype=np.uint8)
+        patch[b_px : b_px + m_px, b_px : b_px + m_px] = cv2.aruco.generateImageMarker(dictionary, 18, m_px)
+        px0, py0 = 510, 620
+        canvas[py0 : py0 + patch.shape[0], px0 : px0 + patch.shape[1]] = cv2.cvtColor(patch, cv2.COLOR_GRAY2BGR)
+        # Bbox trái ở dưới thẻ: center=(537, 877), bh=100 -> đỉnh thẻ ở 620, lệch lên ~2.57*bh
+        bbox = (487, 827, 100, 100)
+        ar_det = ArucoDetector(calibration=calib)
+        mid, depth_mm = detect_aruco_in_fruit_roi(canvas, bbox, ar_det, roi_scale=1.8)
+        self.assertEqual(mid, 18)
+        self.assertIsNotNone(depth_mm)
+        self.assertGreater(float(depth_mm), 120.0)
+
+        # Kiểm chứng bộ tinh chỉnh tâm OpenCV không bị dây xanh dương + nắp nam châm trắng/xám kéo lệch lên trên
+        roi_img = np.full((260, 200, 3), (30, 105, 35), dtype=np.uint8)
+        cv2.circle(roi_img, (100, 175), 30, (10, 130, 245), -1, cv2.LINE_AA)  # trái cam
+        cv2.rectangle(roi_img, (95, 110), (105, 150), (220, 120, 20), -1)  # dây xanh dương
+        cv2.rectangle(roi_img, (82, 85), (118, 112), (215, 215, 215), -1)  # nắp nam châm trắng/xám
+        (cu, cv_y), _rad, refined = refine_fruit_centroid_opencv(roi_img, (60, 80, 80, 135), fruit_class="fruit")
+        self.assertTrue(refined)
+        self.assertLess(abs(cv_y - 175.0), 8.0)
+
 
 if __name__ == "__main__":
     unittest.main()
