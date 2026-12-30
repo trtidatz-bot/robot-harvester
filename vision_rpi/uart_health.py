@@ -816,6 +816,9 @@ class UartHealthReporter:
         self._step_done_counter: int = 0
         self._latest_arm_done: Optional[ArmDonePayload] = None
         self._arm_done_counter: int = 0
+        self._arm_done_results: dict[tuple[int, int], ArmDonePayload] = {}
+        self._arm_cmd_lock = threading.Lock()
+        self._arm_stop_epoch: int = 0
         self._arm_busy_seen_true_since_cmd: bool = False
         self._arm_idle_consec_count: int = 0
         self._drive_config: dict[str, Any] = {
@@ -905,6 +908,43 @@ class UartHealthReporter:
             with self._lock:
                 self._last_error = str(exc)
 
+    @staticmethod
+    def _describe_nack_error(err_code: int, *, estop_latched: bool = False) -> str:
+        code = int(err_code)
+        if code == int(NackErrCode.CRC):
+            return "ESP32 trả NACK (CRC sai — kiểm tra dây UART1 TX/RX/GND)."
+        if code == int(NackErrCode.LEN):
+            return "ESP32 trả NACK (độ dài payload không hợp lệ)."
+        if code == int(NackErrCode.UNSUPPORTED):
+            return "ESP32 trả NACK (mã lệnh hoặc action không được hỗ trợ)."
+        if code == int(NackErrCode.LOCKED):
+            if estop_latched:
+                return "ESP32 từ chối (LOCKED): E-Stop đang khóa — hãy kiểm tra nút E-Stop vật lý và bấm 'Mở khóa E-Stop'."
+            return "ESP32 từ chối (LOCKED): hệ thống đang bận, chưa Homing đủ hoặc đang bị khóa an toàn."
+        if code == int(NackErrCode.SOFT_LIMIT):
+            return "ESP32 từ chối (SOFT_LIMIT): góc/bước vượt giới hạn an toàn hoặc quy tắc Unhomed Bench Jog (1 trục, <=15°)."
+        return f"ESP32 trả NACK (err_code={code})."
+
+    @staticmethod
+    def _describe_arm_done_error(
+        done: ArmDonePayload,
+        *,
+        estop_latched: bool = False,
+        hw_err_mask: int = 0,
+    ) -> str:
+        flags = int(done.status_flags)
+        parts: list[str] = []
+        if flags & int(ArmDoneFlags.TIMEOUT):
+            parts.append("TIMEOUT (hết thời gian/chưa chạm công tắc KW12-3 hoặc đứt dây NC/ngược DIR)")
+        if flags & int(ArmDoneFlags.LIMIT_HIT):
+            parts.append("LIMIT_HIT (chạm công tắc hành trình KW12-3)")
+        if flags & int(ArmDoneFlags.ABORTED):
+            parts.append("ABORTED (đã bị ngắt)")
+        if estop_latched or (int(hw_err_mask) & int(HwErrMask.HOME_TIMEOUT)):
+            parts.append("E-Stop đã khóa (HOME_TIMEOUT) — kiểm tra công tắc/chiều quay và bấm 'Mở khóa E-Stop'")
+        detail = "; ".join(parts) if parts else f"cờ lỗi 0x{flags:02X}"
+        return f"Lệnh 0x{int(done.cmd_type):02X} thất bại ({detail})."
+
     def _write_frame_with_seq(
         self,
         msg_type: int,
@@ -920,6 +960,7 @@ class UartHealthReporter:
                 seq = self._seq
                 self._seq = (self._seq + 1) & 0xFF
                 self._ack_results.pop(seq, None)
+                self._arm_done_results.pop((seq, int(msg_type)), None)
                 if track_cfg_seq:
                     self._pending_cfg_seqs.add(seq)
             frame = pack_frame(seq, msg_type, payload)
@@ -927,6 +968,7 @@ class UartHealthReporter:
                 ser.write(frame)
                 with self._lock:
                     self._tx_count += 1
+                self._wake_event.set()
                 return seq
             except Exception as exc:
                 with self._lock:
@@ -1001,7 +1043,11 @@ class UartHealthReporter:
                         "error": None,
                     }
                 err_code = int(code)
-                last_err = f"ESP32 trả NACK (err_code={err_code})"
+                estop_now = (
+                    self._latest_imu_odom is not None
+                    and bool(int(self._latest_imu_odom.flags) & int(ImuOdomFlags.ESTOP_LATCHED))
+                )
+                last_err = self._describe_nack_error(err_code, estop_latched=estop_now)
                 # Không retry lại đối với lỗi NACK vĩnh viễn
                 if err_code in (
                     int(NackErrCode.UNSUPPORTED),
@@ -1013,6 +1059,7 @@ class UartHealthReporter:
                         "sent": True,
                         "ack": False,
                         "nack_err_code": err_code,
+                        "estop_latched": estop_now,
                         "seq": seq,
                         "attempts": attempt,
                         "error": last_err,
@@ -1202,92 +1249,188 @@ class UartHealthReporter:
     ) -> dict[str, Any]:
         """Gửi lệnh cánh tay/kẹp (`0x40/0x41/0x43/0x44`) và chờ `0x25 MSG_ARM_DONE`.
 
-        Có fallback theo `0x22 MSG_IMU_ODOM.flags` (`ARM_BUSY`: `1 -> 0` hoặc `0` 2 gói liên tiếp
-        sau tối thiểu `0.25s`) phòng trường hợp rớt gói `0x25`.
+        - Dùng `_arm_cmd_lock` non-blocking để chống chồng lệnh từ nhiều request web.
+        - Lưu map `_arm_done_results[(seq, msg_type)]` chống ghi đè mất sự kiện.
+        - Fallback `0x22 MSG_IMU_ODOM.flags` (`ARM_BUSY`) có grace window `0.5s` tự thức dậy
+          để không nuốt gói `0x25` lỗi đến trễ và không báo `ok: True` giả khi E-Stop khóa.
         """
         mt = int(msg_type)
+        home_action: Optional[int] = None
+        if mt == int(MsgType.CMD_ARM_HOME) and payload:
+            home_action = int(payload[0])
         if timeout_s is None:
             if mt == int(MsgType.CMD_ARM_HOME):
-                timeout_s = 22.0
+                if home_action == int(ArmHomeAction.HOME_ALL_AND_FOLD):
+                    timeout_s = 55.0
+                elif home_action == int(ArmHomeAction.FOLD_ONLY):
+                    timeout_s = 12.0
+                else:
+                    timeout_s = 22.0
             elif mt == int(MsgType.CMD_ARM_LINEAR):
                 timeout_s = 5.0
             elif mt == int(MsgType.CMD_GRIPPER):
                 act = payload[0] if payload else 0
-                timeout_s = 4.0 if act == int(GripperAction.CLOSE_AND_LIFT_25MM) else 2.0
+                timeout_s = 4.0 if act == int(GripperAction.CLOSE_AND_LIFT_25MM) else 2.5
             else:
-                timeout_s = 6.0
+                timeout_s = 10.0
 
-        with self._lock:
-            prev_counter = self._arm_done_counter
-            self._arm_busy_seen_true_since_cmd = False
-            self._arm_idle_consec_count = 0
-
-        cmd_res = self.send_command(mt, payload, wait_ack=True, timeout_s=0.15, retries=retries)
-        if not cmd_res.get("ok"):
+        if not self._arm_cmd_lock.acquire(blocking=False):
             return {
                 "ok": False,
+                "busy": True,
+                "error_code": "ARM_CMD_IN_FLIGHT",
+                "arm_done": None,
+                "arm_done_dict": None,
+                "via_fallback": False,
+                "cmd_result": None,
+                "error": "Cánh tay đang thực thi lệnh khác, vui lòng đợi xong hoặc bấm DỪNG PHANH TAY.",
+            }
+
+        try:
+            with self._lock:
+                self._arm_busy_seen_true_since_cmd = False
+                self._arm_idle_consec_count = 0
+                stop_epoch_start = self._arm_stop_epoch
+                hw_before = int(self._esp_telemetry.hw_err_mask) if self._esp_telemetry is not None else 0
+                had_home_tmo_before = bool(hw_before & int(HwErrMask.HOME_TIMEOUT))
+
+            cmd_res = self.send_command(mt, payload, wait_ack=True, timeout_s=0.15, retries=retries)
+            if not cmd_res.get("ok"):
+                return {
+                    "ok": False,
+                    "arm_done": None,
+                    "arm_done_dict": None,
+                    "via_fallback": False,
+                    "cmd_result": cmd_res,
+                    "error": cmd_res.get("error") or f"Gửi lệnh tay 0x{mt:02X} thất bại.",
+                }
+
+            expected_seq = int(cmd_res["seq"]) & 0xFF
+            key = (expected_seq, mt)
+            sent_at = time.monotonic()
+            deadline = sent_at + max(0.3, float(timeout_s))
+            fallback_grace_s = 0.5
+            fallback_idle_since: Optional[float] = None
+            stop_seen_at: Optional[float] = None
+            matched: Optional[ArmDonePayload] = None
+            via_fallback = False
+            stopped_externally = False
+
+            with self._arm_done_cond:
+                while not self._stop_event.is_set():
+                    if key in self._arm_done_results:
+                        matched = self._arm_done_results.pop(key)
+                        break
+
+                    now = time.monotonic()
+                    if self._arm_stop_epoch != stop_epoch_start:
+                        if stop_seen_at is None:
+                            stop_seen_at = now
+                        stop_rem = (stop_seen_at + 0.25) - now
+                        if stop_rem <= 0.0:
+                            stopped_externally = True
+                            break
+                        self._arm_done_cond.wait(timeout=max(0.01, min(deadline - now, stop_rem)))
+                        continue
+
+                    idle_ready = (now - sent_at) >= 0.25 and (
+                        (
+                            self._arm_busy_seen_true_since_cmd
+                            and self._latest_imu_odom is not None
+                            and not (int(self._latest_imu_odom.flags) & int(ImuOdomFlags.ARM_BUSY))
+                        )
+                        or self._arm_idle_consec_count >= 2
+                    )
+                    if idle_ready:
+                        if fallback_idle_since is None:
+                            fallback_idle_since = now
+                        grace_rem = (fallback_idle_since + fallback_grace_s) - now
+                        if grace_rem <= 0.0:
+                            via_fallback = True
+                            break
+                        wait_t = min(deadline - now, grace_rem)
+                    else:
+                        fallback_idle_since = None
+                        wait_t = deadline - now
+
+                    if wait_t <= 0.0:
+                        break
+                    self._arm_done_cond.wait(timeout=wait_t)
+
+            with self._lock:
+                odom_now = self._latest_imu_odom
+                telem_now = self._esp_telemetry
+            estop_now = odom_now is not None and bool(int(odom_now.flags) & int(ImuOdomFlags.ESTOP_LATCHED))
+            homed_now = odom_now is not None and bool(int(odom_now.flags) & int(ImuOdomFlags.ARM_HOMED))
+            hw_now = int(telem_now.hw_err_mask) if telem_now is not None else 0
+
+            if matched is not None:
+                flags = int(matched.status_flags)
+                err_bits = int(ArmDoneFlags.ABORTED | ArmDoneFlags.TIMEOUT | ArmDoneFlags.LIMIT_HIT)
+                ok = bool(flags & int(ArmDoneFlags.OK)) and not bool(flags & err_bits)
+                return {
+                    "ok": ok,
+                    "arm_done": matched,
+                    "arm_done_dict": arm_done_to_dict(matched),
+                    "via_fallback": False,
+                    "estop_latched": estop_now,
+                    "cmd_result": cmd_res,
+                    "error": None if ok else self._describe_arm_done_error(matched, estop_latched=estop_now, hw_err_mask=hw_now),
+                }
+            if stopped_externally:
+                return {
+                    "ok": False,
+                    "aborted": True,
+                    "arm_done": None,
+                    "arm_done_dict": None,
+                    "via_fallback": False,
+                    "estop_latched": estop_now,
+                    "cmd_result": cmd_res,
+                    "error": "Đã dừng phanh tay (STOP_ARM_ONLY).",
+                }
+            if via_fallback:
+                new_home_tmo = (not had_home_tmo_before) and bool(hw_now & int(HwErrMask.HOME_TIMEOUT))
+                if estop_now:
+                    return {
+                        "ok": False,
+                        "arm_done": None,
+                        "arm_done_dict": None,
+                        "via_fallback": True,
+                        "estop_latched": True,
+                        "cmd_result": cmd_res,
+                        "error": "E-Stop đang khóa (LATCHED) — lệnh cánh tay không hoàn tất.",
+                    }
+                if mt == int(MsgType.CMD_ARM_HOME) and (
+                    new_home_tmo or (home_action == int(ArmHomeAction.HOME_ALL_AND_FOLD) and not homed_now)
+                ):
+                    return {
+                        "ok": False,
+                        "arm_done": None,
+                        "arm_done_dict": None,
+                        "via_fallback": True,
+                        "estop_latched": estop_now,
+                        "cmd_result": cmd_res,
+                        "error": "Homing không hoàn tất (ARM_HOMED vẫn = 0 hoặc HOME_TIMEOUT). Kiểm tra công tắc KW12-3 và chiều quay.",
+                    }
+                return {
+                    "ok": True,
+                    "arm_done": None,
+                    "arm_done_dict": None,
+                    "via_fallback": True,
+                    "cmd_result": cmd_res,
+                    "error": None,
+                }
+            return {
+                "ok": False,
+                "timeout": True,
                 "arm_done": None,
                 "arm_done_dict": None,
                 "via_fallback": False,
                 "cmd_result": cmd_res,
-                "error": cmd_res.get("error") or f"Gửi lệnh tay 0x{mt:02X} thất bại.",
+                "error": f"Timeout ({timeout_s:.1f}s) chờ MSG_ARM_DONE cho cmd=0x{mt:02X}, seq={expected_seq}.",
             }
-
-        expected_seq = int(cmd_res["seq"]) & 0xFF
-        sent_at = time.monotonic()
-        deadline = sent_at + max(0.3, float(timeout_s))
-        matched: Optional[ArmDonePayload] = None
-        via_fallback = False
-
-        with self._arm_done_cond:
-            while not self._stop_event.is_set():
-                if (
-                    self._arm_done_counter != prev_counter
-                    and self._latest_arm_done is not None
-                    and int(self._latest_arm_done.cmd_seq) == expected_seq
-                    and int(self._latest_arm_done.cmd_type) == mt
-                ):
-                    matched = self._latest_arm_done
-                    break
-                if (time.monotonic() - sent_at) >= 0.25 and (
-                    (self._arm_busy_seen_true_since_cmd and self._latest_imu_odom is not None and not (int(self._latest_imu_odom.flags) & int(ImuOdomFlags.ARM_BUSY)))
-                    or self._arm_idle_consec_count >= 2
-                ):
-                    via_fallback = True
-                    break
-                remaining = deadline - time.monotonic()
-                if remaining <= 0.0:
-                    break
-                self._arm_done_cond.wait(timeout=remaining)
-
-        if matched is not None:
-            flags = int(matched.status_flags)
-            ok = bool(flags & int(ArmDoneFlags.OK)) and not bool(flags & int(ArmDoneFlags.ABORTED))
-            return {
-                "ok": ok,
-                "arm_done": matched,
-                "arm_done_dict": arm_done_to_dict(matched),
-                "via_fallback": False,
-                "cmd_result": cmd_res,
-                "error": None if ok else f"Lệnh 0x{mt:02X} kết thúc với cờ lỗi 0x{flags:02X}.",
-            }
-        if via_fallback:
-            return {
-                "ok": True,
-                "arm_done": None,
-                "arm_done_dict": None,
-                "via_fallback": True,
-                "cmd_result": cmd_res,
-                "error": None,
-            }
-        return {
-            "ok": False,
-            "arm_done": None,
-            "arm_done_dict": None,
-            "via_fallback": False,
-            "cmd_result": cmd_res,
-            "error": f"Timeout ({timeout_s:.1f}s) chờ MSG_ARM_DONE cho cmd=0x{mt:02X}, seq={expected_seq}.",
-        }
+        finally:
+            self._arm_cmd_lock.release()
 
     def send_cmd_arm_linear(
         self,
@@ -1310,9 +1453,14 @@ class UartHealthReporter:
         sh_deg: float,
         el_deg: float,
         speed_pct: int = 60,
-        timeout_s: float = 6.0,
+        timeout_s: Optional[float] = None,
     ) -> dict[str, Any]:
         """Gửi `0x40 CMD_ARM_MOVE` và chờ hoàn tất."""
+        eff_timeout = (
+            max(10.0, 10.0 * 50.0 / max(10, int(speed_pct)))
+            if timeout_s is None
+            else float(timeout_s)
+        )
         payload = pack_cmd_arm_move(
             int(round(base_deg * 10.0)),
             int(round(sh_deg * 10.0)),
@@ -1320,7 +1468,7 @@ class UartHealthReporter:
             speed_pct=speed_pct,
         )
         return self.execute_arm_command_and_wait(
-            int(MsgType.CMD_ARM_MOVE), payload, timeout_s=timeout_s
+            int(MsgType.CMD_ARM_MOVE), payload, timeout_s=eff_timeout
         )
 
     def send_cmd_gripper(
@@ -1338,7 +1486,7 @@ class UartHealthReporter:
     def send_cmd_arm_home(
         self,
         action: int = int(ArmHomeAction.HOME_ALL_AND_FOLD),
-        timeout_s: float = 22.0,
+        timeout_s: Optional[float] = None,
     ) -> dict[str, Any]:
         """Gửi `0x43 CMD_ARM_HOME` và chờ hoàn tất (gồm cả pha `FOLDING`)."""
         payload = pack_cmd_arm_home(action)
@@ -1349,7 +1497,12 @@ class UartHealthReporter:
     def send_stop_arm_only(self) -> dict[str, Any]:
         """Gửi `0x31 CMD_STOP(STOP_ARM_ONLY=3)` — giữ phanh tĩnh stepper, không dừng xe."""
         payload = pack_cmd_stop(reason=int(StopReason.STOP_ARM_ONLY))
-        return self.send_command(int(MsgType.CMD_STOP), payload, wait_ack=True, timeout_s=0.15, retries=2)
+        res = self.send_command(int(MsgType.CMD_STOP), payload, wait_ack=True, timeout_s=0.15, retries=2)
+        with self._lock:
+            self._arm_stop_epoch += 1
+        with self._arm_done_cond:
+            self._arm_done_cond.notify_all()
+        return res
 
     def process_rx_bytes(self, data: bytes, now: Optional[float] = None) -> int:
         """Giải mã dữ liệu nhận từ ESP32-S3, cập nhật telemetry/IMU/ACK và trả về số gói hợp lệ."""
@@ -1384,7 +1537,12 @@ class UartHealthReporter:
                     self._step_done_counter += 1
                     self._step_cond.notify_all()
                 elif msg_type == int(MsgType.MSG_ARM_DONE) and len(payload) == _ARM_DONE_STRUCT.size:
-                    self._latest_arm_done = unpack_arm_done(payload)
+                    ev = unpack_arm_done(payload)
+                    self._latest_arm_done = ev
+                    self._arm_done_results[(int(ev.cmd_seq), int(ev.cmd_type))] = ev
+                    while len(self._arm_done_results) > 64:
+                        oldest_key = next(iter(self._arm_done_results))
+                        self._arm_done_results.pop(oldest_key, None)
                     self._arm_done_counter += 1
                     self._arm_done_cond.notify_all()
                 elif msg_type == int(MsgType.MSG_ACK) and len(payload) == _ACK_STRUCT.size:

@@ -60,6 +60,8 @@ void armActuatorsInit();
 bool armCheckSoftLimits(float baseDeg, float shDeg, float elDeg);
 
 // Command non-blocking stepper move to (baseDeg, shDeg, elDeg) at speedPct (1..100).
+// When !armIsHomed() and allowUnhomedJog=true (STANDBY only), allows single-axis
+// relative bench jog (|delta| <= 15 deg, speed capped <= 25%) without false soft-limit lock.
 // Returns false if Soft Limit violated, homing active, or E-Stop latched.
 bool armMoveToAngles(
     float baseDeg,
@@ -67,7 +69,8 @@ bool armMoveToAngles(
     float elDeg,
     uint16_t speedPct,
     bool estopLatched,
-    uint8_t cmdSeq = 0);
+    uint8_t cmdSeq = 0,
+    bool allowUnhomedJog = false);
 
 // Start atomic pre-validated linear (dR, dZ) move with Base locked (0x44 CMD_ARM_LINEAR).
 // Returns false if Soft Limit, branch-flip, singularity, or distance bounds violated.

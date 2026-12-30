@@ -43,6 +43,7 @@ from uart_health import (
     CamStatus,
     FsmState,
     HwErrMask,
+    NackErrCode,
     UartHealthReporter,
     VisionFlags,
     VisionHealthPayload,
@@ -1524,6 +1525,7 @@ def _build_sensors_payload(
             "elbow_interior_deg": elbow_interior_deg,
             "arm_busy": bool(imu_d.get("arm_busy", False)),
             "arm_homed": bool(imu_d.get("arm_homed", False)),
+            "estop_latched": bool(imu_d.get("estop_latched", False)) or bool(ext_saf.get("estop_latched", False)),
             "hw_err_mask": hw_mask,
             "limit_base": bool(hw_mask & int(HwErrMask.LIMIT_BASE)),
             "limit_shld": bool(hw_mask & int(HwErrMask.LIMIT_SHLD)),
@@ -1965,6 +1967,38 @@ def _make_handler(
                 clean["arm_done"] = clean.get("arm_done_dict") or asdict(clean["arm_done"])
             return clean
 
+        @staticmethod
+        def _arm_http_status_from_res(res: dict[str, Any]) -> int:
+            if res.get("ok"):
+                return 200
+            if res.get("busy") or res.get("error_code") == "ARM_CMD_IN_FLIGHT":
+                return 409
+            cmd_res = res.get("cmd_result") or {}
+            nack_code = cmd_res.get("nack_err_code")
+            if nack_code == int(NackErrCode.SOFT_LIMIT):
+                return 400
+            if nack_code == int(NackErrCode.LOCKED) or res.get("estop_latched"):
+                return 423
+            if res.get("timeout"):
+                return 504
+            if res.get("aborted"):
+                return 409
+            return 500
+
+        def _check_arm_estop_locked(self, uart_status: dict[str, Any]) -> bool:
+            imu = uart_status.get("imu_odom") or {}
+            if imu.get("estop_latched"):
+                self._serve_json(
+                    423,
+                    {
+                        "ok": False,
+                        "estop_latched": True,
+                        "error": "E-Stop đang khóa (LATCHED) — kiểm tra nút E-Stop vật lý và bấm 'Mở khóa E-Stop' trước khi điều khiển cánh tay.",
+                    },
+                )
+                return True
+            return False
+
         def _handle_arm_home(self, body: dict[str, Any]) -> None:
             from uart_health import ArmHomeAction
 
@@ -2004,8 +2038,22 @@ def _make_handler(
             if not uart_status.get("esp32_connected"):
                 self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để Homing."})
                 return
+            if self._check_arm_estop_locked(uart_status):
+                return
+
+            arm_homed = bool((uart_status.get("imu_odom") or {}).get("arm_homed", False))
 
             if is_scan_park:
+                if not arm_homed:
+                    self._serve_json(
+                        409,
+                        {
+                            "ok": False,
+                            "arm_homed": False,
+                            "error": "Cánh tay CHƯA HOME đủ 3 trục — hãy bấm Home (3 → 2 → 1 hoặc Home All) trước khi về Tư thế Quét Cam 1.",
+                        },
+                    )
+                    return
                 pose = active_pose_cfg.get_config()
                 b = float(pose.get("scan_park_base_deg", SAFE_FOLD_BASE_DEG))
                 s = float(pose.get("scan_park_shld_deg", SAFE_FOLD_SHLD_DEG))
@@ -2022,25 +2070,38 @@ def _make_handler(
                 if not (10 <= speed_pct <= 100):
                     self._serve_json(400, {"ok": False, "error": "speed_pct phải nằm trong [10, 100]."})
                     return
-                res = self._json_safe_arm_res(active_uart.send_cmd_arm_move(b, s, e, speed_pct=speed_pct, timeout_s=15.0))
+                res = self._json_safe_arm_res(active_uart.send_cmd_arm_move(b, s, e, speed_pct=speed_pct, timeout_s=None))
                 res["action"] = "scan_park"
                 res["target_deg"] = [round(b, 1), round(s, 1), round(e, 1)]
                 res["elbow_interior_deg"] = el_inter
-                self._serve_json(200 if res.get("ok") else 500, res)
+                self._serve_json(self._arm_http_status_from_res(res), res)
                 return
 
             if action < 0 or action > int(ArmHomeAction.FOLD_ONLY):
                 self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {action}"})
                 return
-            res = self._json_safe_arm_res(active_uart.send_cmd_arm_home(action=action))
-            self._serve_json(200 if res.get("ok") else 500, res)
+            if action == int(ArmHomeAction.FOLD_ONLY) and not arm_homed:
+                self._serve_json(
+                    409,
+                    {
+                        "ok": False,
+                        "arm_homed": False,
+                        "error": "Cánh tay CHƯA HOME đủ 3 trục — không thể chạy FOLD_ONLY vì có nguy cơ va khung.",
+                    },
+                )
+                return
+            res = self._json_safe_arm_res(active_uart.send_cmd_arm_home(action=action, timeout_s=None))
+            self._serve_json(self._arm_http_status_from_res(res), res)
 
         def _handle_arm_move(self, body: dict[str, Any]) -> None:
             uart_status = active_uart.get_status()
             if not uart_status.get("esp32_connected"):
                 self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để điều khiển cánh tay."})
                 return
+            if self._check_arm_estop_locked(uart_status):
+                return
 
+            arm_homed = bool((uart_status.get("imu_odom") or {}).get("arm_homed", False))
             esp_telem = uart_status.get("esp_telemetry")
             cur_angles: Optional[tuple[float, float, float]] = None
             if isinstance(esp_telem, dict):
@@ -2063,6 +2124,16 @@ def _make_handler(
                     sh_deg = cur_angles[1] + ds
                     el_deg = cur_angles[2] + de
                 else:
+                    if not arm_homed:
+                        self._serve_json(
+                            409,
+                            {
+                                "ok": False,
+                                "arm_homed": False,
+                                "error": "Cánh tay CHƯA HOME — không cho phép đi tới góc tuyệt đối. Chỉ hỗ trợ Jog từng trục (<=15°, <=25%) để test chiều motor hoặc bấm Home 3→2→1 trước.",
+                            },
+                        )
+                        return
                     raw_b = body.get("base_deg")
                     raw_s = body.get("sh_deg")
                     raw_e = body.get("el_deg")
@@ -2104,23 +2175,46 @@ def _make_handler(
                 self._serve_json(400, {"ok": False, "error": "speed_pct phải nằm trong [10, 100]."})
                 return
 
-            ok_lim, el_inter, reason = validate_arm_joint_angles(base_deg, sh_deg, el_deg)
-            if not ok_lim:
-                self._serve_json(
-                    400,
-                    {
-                        "ok": False,
-                        "error": reason,
-                        "elbow_interior_deg": el_inter,
-                        "target_deg": [round(base_deg, 1), round(sh_deg, 1), round(el_deg, 1)],
-                    },
-                )
-                return
+            unhomed_jog = False
+            if not arm_homed:
+                deltas = (db, ds, de)
+                nonzero = [d for d in deltas if abs(d) > 1e-6]
+                if len(nonzero) != 1 or abs(nonzero[0]) > 15.0:
+                    self._serve_json(
+                        409,
+                        {
+                            "ok": False,
+                            "arm_homed": False,
+                            "error": "Cánh tay CHƯA HOME — chỉ cho phép Jog đúng 1 trục với |delta| <= 15° (tốc độ tự kẹp <= 25%) để test chiều motor.",
+                        },
+                    )
+                    return
+                if abs(base_deg) > 300.0 or abs(sh_deg) > 300.0 or abs(el_deg) > 300.0:
+                    self._serve_json(400, {"ok": False, "error": "Góc tích lũy vượt giới hạn ±300° — vui lòng chạy Homing."})
+                    return
+                speed_pct = min(speed_pct, 25)
+                el_inter = round(compute_elbow_interior_deg(sh_deg, el_deg), 2)
+                unhomed_jog = True
+            else:
+                ok_lim, el_inter, reason = validate_arm_joint_angles(base_deg, sh_deg, el_deg)
+                if not ok_lim:
+                    self._serve_json(
+                        400,
+                        {
+                            "ok": False,
+                            "error": reason,
+                            "elbow_interior_deg": el_inter,
+                            "target_deg": [round(base_deg, 1), round(sh_deg, 1), round(el_deg, 1)],
+                        },
+                    )
+                    return
 
-            res = self._json_safe_arm_res(active_uart.send_cmd_arm_move(base_deg, sh_deg, el_deg, speed_pct=speed_pct, timeout_s=15.0))
+            res = self._json_safe_arm_res(active_uart.send_cmd_arm_move(base_deg, sh_deg, el_deg, speed_pct=speed_pct, timeout_s=15.0 if unhomed_jog else None))
             res["target_deg"] = [round(base_deg, 1), round(sh_deg, 1), round(el_deg, 1)]
             res["elbow_interior_deg"] = el_inter
-            self._serve_json(200 if res.get("ok") else 500, res)
+            res["speed_pct"] = speed_pct
+            res["unhomed_jog"] = unhomed_jog
+            self._serve_json(self._arm_http_status_from_res(res), res)
 
         def _handle_arm_stop(self, _body: dict[str, Any]) -> None:
             uart_status = active_uart.get_status()
@@ -2136,6 +2230,8 @@ def _make_handler(
             uart_status = active_uart.get_status()
             if not uart_status.get("esp32_connected"):
                 self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để điều khiển kẹp MG996R."})
+                return
+            if self._check_arm_estop_locked(uart_status):
                 return
 
             raw_action = body.get("action", int(GripperAction.OPEN))
@@ -2169,7 +2265,7 @@ def _make_handler(
                 return
 
             res = self._json_safe_arm_res(active_uart.send_cmd_gripper(action=action, angle_deg=angle_deg, timeout_s=8.0))
-            self._serve_json(200 if res.get("ok") else 500, res)
+            self._serve_json(self._arm_http_status_from_res(res), res)
 
         def _handle_dataset_capture(self, body: dict[str, Any]) -> None:
             cam = str(body.get("cam", "cam1")).strip().lower()

@@ -1042,6 +1042,187 @@ class TestWebSensorsAndDriveLockout(unittest.TestCase):
                 rx_thread.join(timeout=1.0)
                 server.stop()
 
+    def test_arm_estop_423_unhomed_bench_jog_and_stop_epoch(self) -> None:
+        from camera_stream import MJPEGStreamServer
+        from uart_health import (
+            ArmDoneFlags,
+            ArmDonePayload,
+            EspTelemetryPayload,
+            FrameParser,
+            ImuOdomFlags,
+            ImuOdomPayload,
+            MsgType,
+            UartHealthReporter,
+            pack_arm_done,
+            pack_esp_telemetry,
+            pack_frame,
+            pack_imu_odom,
+        )
+
+        class _UnhomedMockSerial(_MockSerial):
+            def __init__(self) -> None:
+                super().__init__(auto_ack=False)
+                self.drop_next_arm_done = False
+
+            def write(self, data: bytes) -> int:
+                raw = bytes(data)
+                with self._lock:
+                    self.written_frames.append(raw)
+                for seq, mtype, _payload in FrameParser().feed(raw):
+                    if mtype >= 0x30:
+                        ack = pack_frame(
+                            seq,
+                            MsgType.MSG_ACK,
+                            struct.pack("<BB", seq & 0xFF, mtype & 0xFF),
+                        )
+                        with self._lock:
+                            self._rx_buf.extend(ack)
+                            if (
+                                mtype in (int(MsgType.CMD_ARM_MOVE), int(MsgType.CMD_ARM_HOME), int(MsgType.CMD_GRIPPER))
+                                and not self.drop_next_arm_done
+                            ):
+                                done = pack_frame(
+                                    seq,
+                                    MsgType.MSG_ARM_DONE,
+                                    pack_arm_done(
+                                        ArmDonePayload(
+                                            cmd_seq=seq & 0xFF,
+                                            cmd_type=mtype & 0xFF,
+                                            arm_base_deg_x10=-150,
+                                            arm_sh_deg_x10=0,
+                                            arm_el_deg_x10=0,
+                                            duration_ms=80,
+                                            status_flags=int(ArmDoneFlags.OK),
+                                            grip_angle_deg=25,
+                                        )
+                                    ),
+                                )
+                                self._rx_buf.extend(done)
+                            self.in_waiting = len(self._rx_buf)
+                return len(raw)
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        mock_ser = _UnhomedMockSerial()
+        reporter._ser = mock_ser
+        stop_rx = threading.Event()
+
+        def _pump_rx() -> None:
+            while not stop_rx.is_set():
+                chunk = mock_ser.read(256)
+                if chunk:
+                    reporter.process_rx_bytes(chunk)
+                else:
+                    time.sleep(0.005)
+
+        rx_thread = threading.Thread(target=_pump_rx, daemon=True)
+        rx_thread.start()
+
+        server = MJPEGStreamServer(host="127.0.0.1", port=0, uart_reporter=reporter)
+        server.start()
+        base = f"http://127.0.0.1:{server.port}"
+        try:
+            # 1. ESTOP_LATCHED=1 -> trả HTTP 423 cho /api/arm/home, /move, /gripper
+            reporter.process_rx_bytes(
+                pack_frame(
+                    1,
+                    MsgType.MSG_ESP_TELEMETRY,
+                    pack_esp_telemetry(EspTelemetryPayload(match_active=0, hw_err_mask=8)),
+                )
+            )
+            reporter.process_rx_bytes(
+                pack_frame(
+                    2,
+                    MsgType.MSG_IMU_ODOM,
+                    pack_imu_odom(ImuOdomPayload(flags=int(ImuOdomFlags.IMU_OK | ImuOdomFlags.ESTOP_LATCHED))),
+                )
+            )
+            with urllib.request.urlopen(f"{base}/api/sensors", timeout=2.0) as r:
+                sdata = json.loads(r.read().decode("utf-8"))
+                self.assertTrue(sdata["arm"]["estop_latched"])
+                self.assertTrue(sdata["arm"]["home_timeout"])
+
+            for ep, body in (
+                ("/api/arm/home", {"action": 0}),
+                ("/api/arm/move", {"delta_base_deg": 5.0}),
+                ("/api/arm/gripper", {"action": "open", "angle_deg": 25}),
+            ):
+                code_423, d_423 = self._http_post_json(f"{base}{ep}", body)
+                self.assertEqual(code_423, 423, f"{ep} phải trả HTTP 423 khi E-Stop khóa")
+                self.assertTrue(d_423["estop_latched"])
+
+            # 2. Mở E-Stop nhưng CHƯA HOME (0,0,0 -> el_inter=180 deg)
+            reporter.process_rx_bytes(
+                pack_frame(
+                    3,
+                    MsgType.MSG_ESP_TELEMETRY,
+                    pack_esp_telemetry(EspTelemetryPayload(match_active=0, hw_err_mask=0)),
+                )
+            )
+            reporter.process_rx_bytes(
+                pack_frame(
+                    4,
+                    MsgType.MSG_IMU_ODOM,
+                    pack_imu_odom(ImuOdomPayload(flags=int(ImuOdomFlags.IMU_OK))),
+                )
+            )
+
+            # Cho phép Unhomed Bench Jog 1 trục <= 15 deg, tự kẹp speed_pct <= 25
+            code_j1, r_j1 = self._http_post_json(
+                f"{base}/api/arm/move",
+                {"delta_base_deg": -15.0, "speed_pct": 60},
+            )
+            self.assertEqual(code_j1, 200)
+            self.assertTrue(r_j1["ok"])
+            self.assertTrue(r_j1["unhomed_jog"])
+            self.assertEqual(r_j1["speed_pct"], 25)
+
+            code_j2, r_j2 = self._http_post_json(
+                f"{base}/api/arm/move",
+                {"delta_sh_deg": -5.0, "speed_pct": 20},
+            )
+            self.assertEqual(code_j2, 200)
+            self.assertTrue(r_j2["unhomed_jog"])
+
+            # Chặn HTTP 409 với góc tuyệt đối, đa trục, |delta|>15, scan_park, fold
+            for ep, body in (
+                ("/api/arm/move", {"base_deg": -50.0, "sh_deg": 90.0, "el_deg": -30.0}),
+                ("/api/arm/move", {"delta_base_deg": 5.0, "delta_sh_deg": 5.0}),
+                ("/api/arm/move", {"delta_base_deg": 20.0}),
+                ("/api/arm/home", {"action": "scan_park"}),
+                ("/api/arm/home", {"action": "fold"}),
+            ):
+                code_409, d_409 = self._http_post_json(f"{base}{ep}", body)
+                self.assertEqual(code_409, 409, f"{ep} ({body}) phải trả HTTP 409 khi chưa Home")
+                self.assertFalse(d_409["ok"])
+
+            # 3. STOP_ARM_ONLY ngắt lệnh đang chờ ngay cả khi gói 0x25 bị rớt
+            mock_ser.drop_next_arm_done = True
+            t_res: dict = {}
+
+            def _run_home_wait() -> None:
+                t_res["res"] = reporter.send_cmd_arm_home(action=0, timeout_s=10.0)
+
+            th = threading.Thread(target=_run_home_wait, daemon=True)
+            th.start()
+            time.sleep(0.12)
+            # Lệnh thứ 2 phải bị từ chối ngay (non-blocking _arm_cmd_lock)
+            busy_res = reporter.send_cmd_arm_move(-10.0, 0.0, 0.0, speed_pct=20, timeout_s=2.0)
+            self.assertFalse(busy_res["ok"])
+            self.assertTrue(busy_res.get("busy"))
+            # Bấm STOP_ARM_ONLY -> giải phóng thread 1 nhanh chóng (< 1s)
+            t0 = time.monotonic()
+            stop_res = reporter.send_stop_arm_only()
+            self.assertTrue(stop_res["ok"])
+            th.join(timeout=1.5)
+            self.assertFalse(th.is_alive())
+            self.assertLess(time.monotonic() - t0, 1.0)
+            self.assertFalse(t_res["res"]["ok"])
+            self.assertTrue(t_res["res"].get("aborted"))
+        finally:
+            stop_rx.set()
+            rx_thread.join(timeout=1.0)
+            server.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

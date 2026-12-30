@@ -36,6 +36,11 @@ constexpr float    STEP_ACCEL_MM_S2     = 200.0f;
 constexpr float    STEP_SYNC_KP         = 2.2f;     // mm/s correction per mm (dL - dR)
 constexpr float    STEP_SLIP_WARN_MM    = 4.0f;
 constexpr uint32_t STEP_MOVE_TIMEOUT_MS = 6000UL;
+
+inline bool elapsedAtLeast(uint32_t nowMs, uint32_t startMs, uint32_t durMs) {
+  const int32_t diff = static_cast<int32_t>(nowMs - startMs);
+  return (diff >= 0) && (static_cast<uint32_t>(diff) >= durMs);
+}
 constexpr uint32_t STEP_SETTLE_HOLD_MS  = 150UL;
 constexpr uint32_t STEP_SETTLE_TMO_MS   = 1500UL;
 constexpr int16_t  STEP_SETTLE_VEL_MM_S = 3;
@@ -456,7 +461,7 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched, floa
     // Still keep encoder odometry updating at 20 ms even when stopped
   }
 
-  if (nowMs - s_lastUpdateMs < DRIVE_PID_PERIOD_MS) {
+  if (!elapsedAtLeast(nowMs, s_lastUpdateMs, DRIVE_PID_PERIOD_MS)) {
     return;
   }
   const float dtSec = static_cast<float>(nowMs - s_lastUpdateMs) * 1.0e-3f;
@@ -515,7 +520,7 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched, floa
     }
 
     if (s_stepPhase == StepPhase::MOVING) {
-      const bool moveTimedOut = (nowMs - s_stepPhaseStartMs >= STEP_MOVE_TIMEOUT_MS);
+      const bool moveTimedOut = elapsedAtLeast(nowMs, s_stepPhaseStartMs, STEP_MOVE_TIMEOUT_MS);
       if (distRem <= 1.0f || moveTimedOut) {
         zeroAllMotorPwm();
         resetPidState();
@@ -579,8 +584,9 @@ void driveControlUpdate(uint32_t nowMs, bool inCurve180, bool estopLatched, floa
         s_stepQuietActive = false;
       }
 
-      const uint32_t settleElapsed = nowMs - s_stepSettleStartMs;
-      const bool settleDone = (s_stepQuietActive && (nowMs - s_stepQuietSinceMs >= STEP_SETTLE_HOLD_MS));
+      const int32_t settleDiff = static_cast<int32_t>(nowMs - s_stepSettleStartMs);
+      const uint32_t settleElapsed = (settleDiff > 0) ? static_cast<uint32_t>(settleDiff) : 0UL;
+      const bool settleDone = (s_stepQuietActive && elapsedAtLeast(nowMs, s_stepQuietSinceMs, STEP_SETTLE_HOLD_MS));
       const bool settleTimedOut = (settleElapsed >= STEP_SETTLE_TMO_MS);
       if (settleDone || settleTimedOut) {
         float dYaw = 0.0f;

@@ -257,7 +257,7 @@ void handleCmdStop(const UartParsedFrame& frame) {
     case STOP_CLEAR_ESTOP:
       sensorsArmClearErrors();
       armClearHomeError();
-      if (safetyClearEstop(0U)) {
+      if (safetyClearEstop(currentCombinedHwErrMask())) {
         sendAck(frame.seq, frame.msg_type);
       } else {
         sendNack(frame.seq, NACK_ERR_LOCKED);
@@ -308,15 +308,21 @@ void handleCmdArmMove(const UartParsedFrame& frame) {
   const float shDeg   = static_cast<float>(cmd.sh_deg_x10) / 10.0f;
   const float elDeg   = static_cast<float>(cmd.el_deg_x10) / 10.0f;
 
-  if (!armCheckSoftLimits(baseDeg, shDeg, elDeg)) {
-    sendNack(frame.seq, NACK_ERR_SOFT_LIMIT);
+  if (armIsHomed()) {
+    if (!armCheckSoftLimits(baseDeg, shDeg, elDeg)) {
+      sendNack(frame.seq, NACK_ERR_SOFT_LIMIT);
+      return;
+    }
+  } else if (safetyIsMatchActive()) {
+    sendNack(frame.seq, NACK_ERR_LOCKED);
     return;
   }
 
-  if (armMoveToAngles(baseDeg, shDeg, elDeg, cmd.speed_pct, false, frame.seq)) {
+  const bool allowUnhomedJog = !safetyIsMatchActive();
+  if (armMoveToAngles(baseDeg, shDeg, elDeg, cmd.speed_pct, false, frame.seq, allowUnhomedJog)) {
     sendAck(frame.seq, frame.msg_type);
   } else {
-    sendNack(frame.seq, NACK_ERR_LOCKED);
+    sendNack(frame.seq, armIsHomed() ? NACK_ERR_LOCKED : NACK_ERR_SOFT_LIMIT);
   }
 }
 
@@ -376,7 +382,8 @@ void handleCmdArmHome(const UartParsedFrame& frame) {
   CmdArmHomePayload cmd{};
   memcpy(&cmd, frame.payload, sizeof(cmd));
 
-  if (safetyIsEstopLatched() || driveGetTelemetry().drive_active || armIsLinearActive()) {
+  if (safetyIsEstopLatched() || driveGetTelemetry().drive_active || armIsLinearActive() ||
+      armIsHoming() || armIsLiftInProgress() || armIsGripperBusy()) {
     sendNack(frame.seq, NACK_ERR_LOCKED);
     return;
   }
@@ -499,7 +506,7 @@ void pollDebugSerial() {
         break;
       case 'h':
       case 'H':
-        if (!safetyIsEstopLatched()) {
+        if (!safetyIsEstopLatched() && !driveGetTelemetry().drive_active && !armIsBusy()) {
           armStartHoming(HOME_ALL_AND_FOLD, false);
           Serial.println(F("[BENCH] Arm KW12-3 Homing + Fold started"));
         }
@@ -515,14 +522,14 @@ void pollDebugSerial() {
         break;
       case 'f':
       case 'F':
-        if (!safetyIsEstopLatched()) {
+        if (!safetyIsEstopLatched() && !armIsBusy()) {
           driveSetCommand(250, 0, DRIVE_TEST_FWD, 0);
           Serial.println(F("[BENCH] Drive TEST_FWD 250 mm/s"));
         }
         break;
       case 'b':
       case 'B':
-        if (!safetyIsEstopLatched()) {
+        if (!safetyIsEstopLatched() && !armIsBusy()) {
           driveSetCommand(250, 0, DRIVE_TEST_REV, 0);
           Serial.println(F("[BENCH] Drive TEST_REV 250 mm/s"));
         }
@@ -628,7 +635,9 @@ void loop() {
   if (!armIsMoving() && !armIsLinearActive() && !armIsHoming()) {
     imuMpu6050Update(Wire, nowMs);
   }
-  sensorsArmUpdate(nowMs);
+  // Refresh timestamp AFTER UART/Serial/I2C polling so no handler records startMs > tickNowMs.
+  const uint32_t tickNowMs = millis();
+  sensorsArmUpdate(tickNowMs);
 
   const ImuData         imuData    = imuMpu6050GetData();
   const ArmSensorState& armSens    = sensorsArmGetState();
@@ -636,7 +645,7 @@ void loop() {
   const uint8_t         hwErrMask  = currentCombinedHwErrMask();
 
   const bool matchJustStarted = safetyUiUpdate(
-      nowMs,
+      tickNowMs,
       g_uartConnected,
       g_uartEverConnected,
       driveTelem.drive_active,
@@ -644,8 +653,8 @@ void loop() {
 
   const bool estopLatched = safetyIsEstopLatched();
 
-  driveControlUpdate(nowMs, imuData.in_curve_180, estopLatched, imuData.gz_dps);
-  armActuatorsUpdate(nowMs, armSens, estopLatched);
+  driveControlUpdate(tickNowMs, imuData.in_curve_180, estopLatched, imuData.gz_dps);
+  armActuatorsUpdate(tickNowMs, armSens, estopLatched);
   armStepTick(estopLatched);
   sendStepDoneIfReady();
   sendArmDoneIfReady();
@@ -654,8 +663,9 @@ void loop() {
   const bool armBusyNow = armIsBusy();
   const bool armJustIdle = (g_prevArmBusy && !armBusyNow);
   g_prevArmBusy = armBusyNow;
-  if (armJustIdle || (nowMs - g_lastImuOdomTxMs >= IMU_ODOM_TX_PERIOD_MS)) {
-    g_lastImuOdomTxMs = nowMs;
+  if (armJustIdle || (static_cast<int32_t>(tickNowMs - g_lastImuOdomTxMs) >= 0 &&
+                      tickNowMs - g_lastImuOdomTxMs >= IMU_ODOM_TX_PERIOD_MS)) {
+    g_lastImuOdomTxMs = tickNowMs;
     sendImuOdom();
   }
 
@@ -664,15 +674,24 @@ void loop() {
   const bool hwErrChanged    = (hwErrMask != g_prevHwErrMask);
   g_prevHwErrMask = hwErrMask;
   const uint32_t telemPeriodMs = armMotionActive ? TELEMETRY_ACTIVE_TX_PERIOD_MS : UART_HEARTBEAT_PERIOD_MS;
-  if (matchJustStarted || hwErrChanged || armJustIdle || (nowMs - g_lastTelemetryTxMs >= telemPeriodMs)) {
-    g_lastTelemetryTxMs = nowMs;
+  if (matchJustStarted || hwErrChanged || armJustIdle ||
+      (static_cast<int32_t>(tickNowMs - g_lastTelemetryTxMs) >= 0 &&
+       tickNowMs - g_lastTelemetryTxMs >= telemPeriodMs)) {
+    g_lastTelemetryTxMs = tickNowMs;
     sendTelemetry();
   }
 
   // Non-blocking multi-Wi-Fi/Hotspot + SoftAP rescue + ArduinoOTA
-  const bool netChanged = otaManagerUpdate(nowMs, safetyIsMatchActive());
-  if (netChanged || matchJustStarted || (nowMs - g_lastNetStatusTxMs >= NET_STATUS_TX_PERIOD_MS)) {
-    g_lastNetStatusTxMs = nowMs;
+  // Pause OTA polling while steppers are active to keep software STEP pulses jitter-free,
+  // except when matchJustStarted (must lock OTA immediately) or OTA flash is already underway.
+  bool netChanged = false;
+  if (!armMotionActive || matchJustStarted || otaManagerIsUpdating()) {
+    netChanged = otaManagerUpdate(tickNowMs, safetyIsMatchActive());
+  }
+  if (netChanged || matchJustStarted ||
+      (static_cast<int32_t>(tickNowMs - g_lastNetStatusTxMs) >= 0 &&
+       tickNowMs - g_lastNetStatusTxMs >= NET_STATUS_TX_PERIOD_MS)) {
+    g_lastNetStatusTxMs = tickNowMs;
     sendNetStatus();
   }
 }

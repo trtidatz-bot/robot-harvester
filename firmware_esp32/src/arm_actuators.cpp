@@ -65,8 +65,19 @@ constexpr uint16_t HOME_FAST_SPEED_PCT              = 35U;
 constexpr uint16_t HOME_BACKOFF_SPEED_PCT           = 25U;
 constexpr uint16_t HOME_SLOW_SPEED_PCT              = 15U;
 constexpr float    HOME_BACKOFF_DEG                 = 3.0f;
+constexpr float    HOME_MAX_BACKOFF_DEG             = 10.0f;
+constexpr float    HOME_PRE_STAGE_SHLD_DEG          = 30.0f;
+constexpr float    HOME_PRE_STAGE_ELBW_DEG          = -60.0f;
+constexpr float    UNHOMED_JOG_MAX_DELTA_DEG        = 15.5f;
+constexpr uint16_t UNHOMED_JOG_MAX_SPEED_PCT        = 25U;
 
 constexpr uint8_t  DONE_QUEUE_CAP = 8U;
+
+// Wrap-safe unsigned elapsed check immune to tick skew when nowMs < startMs (same loop()).
+inline bool elapsedAtLeast(uint32_t nowMs, uint32_t startMs, uint32_t durMs) {
+  const int32_t diff = static_cast<int32_t>(nowMs - startMs);
+  return (diff >= 0) && (static_cast<uint32_t>(diff) >= durMs);
+}
 
 struct StepAxis {
   uint8_t  stepPin;
@@ -87,9 +98,9 @@ struct StepAxis {
 };
 
 StepAxis s_axes[ARM_JOINT_COUNT] = {
-    {PIN_BASE_STEP, PIN_BASE_DIR, BASE_DIR_INVERT, BASE_STEPS_PER_DEG, BASE_MAX_VEL_SPS, BASE_SOFT_MIN_DEG, BASE_SOFT_MAX_DEG, 0, 0, 0.0f, 1600.0f, 6400.0f, 0, 0, 1},
-    {PIN_SHLD_STEP, PIN_SHLD_DIR, SHLD_DIR_INVERT, SHLD_STEPS_PER_DEG, SHLD_MAX_VEL_SPS, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 1},
-    {PIN_ELBW_STEP, PIN_ELBW_DIR, ELBW_DIR_INVERT, ELBW_STEPS_PER_DEG, ELBW_MAX_VEL_SPS, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 1},
+    {PIN_BASE_STEP, PIN_BASE_DIR, BASE_DIR_INVERT, BASE_STEPS_PER_DEG, BASE_MAX_VEL_SPS, BASE_SOFT_MIN_DEG, BASE_SOFT_MAX_DEG, 0, 0, 0.0f, 1600.0f, 6400.0f, 0, 0, 0},
+    {PIN_SHLD_STEP, PIN_SHLD_DIR, SHLD_DIR_INVERT, SHLD_STEPS_PER_DEG, SHLD_MAX_VEL_SPS, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 0},
+    {PIN_ELBW_STEP, PIN_ELBW_DIR, ELBW_DIR_INVERT, ELBW_STEPS_PER_DEG, ELBW_MAX_VEL_SPS, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 0},
 };
 
 bool s_stepEnabled = false;
@@ -139,9 +150,10 @@ enum class GripLiftState : uint8_t {
 
 GripLiftState s_gripLiftState = GripLiftState::IDLE;
 
-// Homing state machine (with explicit FOLDING stage)
+// Homing state machine (with PRE_STAGE for safe re-home, coupled CLEARANCE & FOLDING)
 enum class HomingStage : uint8_t {
   IDLE = 0,
+  PRE_STAGE,
   SEEK_FAST,
   BACKOFF,
   SEEK_SLOW,
@@ -149,14 +161,15 @@ enum class HomingStage : uint8_t {
   FOLDING
 };
 
-HomingStage s_homingStage      = HomingStage::IDLE;
-uint8_t     s_homeQueue[3]     = { ARM_JOINT_ELBW, ARM_JOINT_SHLD, ARM_JOINT_BASE };
-uint8_t     s_homeQueueLen     = 0;
-uint8_t     s_homeQueueIdx     = 0;
-bool        s_homeFoldAfter    = false;
-uint32_t    s_homeStageStartMs = 0;
-uint8_t     s_homedAxisMask    = 0U;
-bool        s_homeTimeoutErr   = false;
+HomingStage s_homingStage         = HomingStage::IDLE;
+uint8_t     s_homeQueue[3]        = { ARM_JOINT_ELBW, ARM_JOINT_SHLD, ARM_JOINT_BASE };
+uint8_t     s_homeQueueLen        = 0;
+uint8_t     s_homeQueueIdx        = 0;
+bool        s_homeFoldAfter       = false;
+uint32_t    s_homeStageStartMs    = 0;
+float       s_homeBackoffAccumDeg = 0.0f;
+uint8_t     s_homedAxisMask       = 0U;
+bool        s_homeTimeoutErr      = false;
 
 // Pre-validated linear path state (0x44 CMD_ARM_LINEAR, 0 trig inside armStepTick)
 bool     s_linActive                            = false;
@@ -266,12 +279,12 @@ void stepAxisOnePulse(uint8_t idx, int8_t dirSign) {
   if (dirSign != ax.lastDir) {
     ax.lastDir = dirSign;
     digitalWrite(ax.dirPin, dirHigh ? HIGH : LOW);
-    delayMicroseconds(1);  // DRV8825 DIR setup >= 650 ns
+    delayMicroseconds(2);  // DRV8825 DIR setup >= 650 ns with margin
   } else {
     digitalWrite(ax.dirPin, dirHigh ? HIGH : LOW);
   }
   digitalWrite(ax.stepPin, HIGH);
-  delayMicroseconds(2);    // DRV8825 t_WH(STEP) >= 1.9 us
+  delayMicroseconds(3);    // DRV8825 t_WH(STEP) >= 1.9 us with margin
   digitalWrite(ax.stepPin, LOW);
   ax.currentSteps += dirSign;
 }
@@ -471,6 +484,16 @@ bool triggerLift25Mm() {
   return false;
 }
 
+void abortHomingTimeout() {
+  if (s_armCmdActive) {
+    s_armCmdActive = false;
+    pushDoneEvent(
+        s_armCmdSeq, s_armCmdType, s_armCmdStartMs, ARM_DONE_TIMEOUT | ARM_DONE_ABORTED);
+  }
+  s_homeTimeoutErr = true;
+  armEmergencyStop();
+}
+
 void startCurrentHomingAxis(uint32_t nowMs) {
   const uint8_t axIdx = s_homeQueue[s_homeQueueIdx];
   setStepperEnabled(true);
@@ -481,14 +504,16 @@ void startCurrentHomingAxis(uint32_t nowMs) {
 
   s_homeStageStartMs = nowMs;
   if (sensorsArmIsLimitTriggered(static_cast<ArmJointIndex>(axIdx))) {
-    // Already resting on switch -> back off first before slow edge seek
-    s_homingStage = HomingStage::BACKOFF;
+    // Already resting on switch -> back off first before slow edge seek (bounded by HOME_MAX_BACKOFF_DEG)
+    s_homingStage         = HomingStage::BACKOFF;
+    s_homeBackoffAccumDeg = HOME_BACKOFF_DEG;
     setAxisRelativeDeg(
         axIdx,
         -static_cast<float>(HOME_DIR[axIdx]) * HOME_BACKOFF_DEG,
         HOME_BACKOFF_SPEED_PCT);
   } else {
-    s_homingStage = HomingStage::SEEK_FAST;
+    s_homingStage         = HomingStage::SEEK_FAST;
+    s_homeBackoffAccumDeg = 0.0f;
     setAxisRelativeDeg(
         axIdx,
         static_cast<float>(HOME_DIR[axIdx]) * HOME_SEARCH_DEG[axIdx],
@@ -506,12 +531,18 @@ void finishAxisHomedAndAdvance(uint8_t axIdx, uint32_t nowMs) {
   ++s_homeQueueIdx;
 
   if (s_homeQueueIdx < s_homeQueueLen) {
-    // After homing Elbow (-110 deg), move it to clearance (0 deg) before seeking Shoulder (+135 deg)
-    // to avoid sweeping through tf - ts = -180 deg (Link1-Link2 self-collision).
+    // After homing Elbow (-110 deg), run Coupled Lift 1:1 (+110 deg on BOTH Elbow & Shoulder)
+    // so elbow interior angle stays invariant even if Shoulder started low after E-Stop.
     if (axIdx == ARM_JOINT_ELBW && s_homeQueue[s_homeQueueIdx] == ARM_JOINT_SHLD) {
+      const float liftDeg = HOME_ELBW_CLEARANCE_DEG - HOME_ELBW_DEG;  // +110.0 deg
       s_homingStage      = HomingStage::CLEARANCE;
       s_homeStageStartMs = nowMs;
-      setAxisTargetDeg(ARM_JOINT_ELBW, HOME_ELBW_CLEARANCE_DEG, 40U);
+      setAxisRelativeDeg(ARM_JOINT_ELBW, liftDeg, 40U);
+      if (!sensorsArmIsLimitTriggered(ARM_JOINT_SHLD)) {
+        setAxisRelativeDeg(ARM_JOINT_SHLD, liftDeg, 40U);
+      } else {
+        stopAxisImmediate(ARM_JOINT_SHLD);
+      }
       return;
     }
     startCurrentHomingAxis(nowMs);
@@ -544,6 +575,7 @@ void linearStepTick() {
   float dtSec = static_cast<float>(nowUs - s_linLastVelCalcUs) * 1.0e-6f;
   if (dtSec > 0.05f) {
     dtSec = 0.001f;
+    s_linMasterVelSps = LIN_MIN_VEL_SPS;  // Re-ramp softly after any stall/blocking event
   }
   s_linLastVelCalcUs = nowUs;
 
@@ -669,7 +701,7 @@ void updateGripperStateMachine(uint32_t nowMs) {
 
     case GripState::RAMP_OPEN:
     case GripState::RAMP_CLOSE: {
-      if (nowMs - s_gripLastRampMs < GRIP_RAMP_PERIOD_MS) {
+      if (!elapsedAtLeast(nowMs, s_gripLastRampMs, GRIP_RAMP_PERIOD_MS)) {
         return;
       }
       s_gripLastRampMs = nowMs;
@@ -702,7 +734,7 @@ void updateGripperStateMachine(uint32_t nowMs) {
       const uint32_t holdDur = (s_gripRelaxPending || s_gripLiftAfterHold)
                                    ? GRIP_HOLD_PEAK_RELAX_MS
                                    : GRIP_HOLD_PEAK_CLOSE_MS;
-      if (nowMs - s_gripHoldStartMs < holdDur) {
+      if (!elapsedAtLeast(nowMs, s_gripHoldStartMs, holdDur)) {
         return;
       }
 
@@ -743,7 +775,7 @@ void updateGripperStateMachine(uint32_t nowMs) {
 
     case GripState::RELAXED_HOLD: {
       // Background thermal guard: cut PWM (duty=0 coast) after 10s continuous hold without dropping fruit.
-      if (nowMs - s_gripRelaxHoldStart >= GRIP_HOLD_MAX_MS) {
+      if (elapsedAtLeast(nowMs, s_gripRelaxHoldStart, GRIP_HOLD_MAX_MS)) {
         writeServoDuty(PIN_SERVO_GRIP, LEDC_CH_SERVO_GRIP, 0U);
         s_gripState = GripState::COAST_OFF;
       }
@@ -768,6 +800,7 @@ void armActuatorsInit() {
     s_axes[i].velSps        = 0.0f;
     s_axes[i].lastStepUs    = micros();
     s_axes[i].lastVelCalcUs = micros();
+    s_axes[i].lastDir       = 0;
   }
 
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
@@ -819,21 +852,72 @@ bool armMoveToAngles(
     float elDeg,
     uint16_t speedPct,
     bool estopLatched,
-    uint8_t cmdSeq) {
+    uint8_t cmdSeq,
+    bool allowUnhomedJog) {
   if (estopLatched || armIsHoming() || s_linActive) {
-    return false;
-  }
-  if (!armCheckSoftLimits(baseDeg, shDeg, elDeg)) {
     return false;
   }
   if (s_gripLiftState != GripLiftState::IDLE) {
     return false;
   }
 
-  setStepperEnabled(true);
-  setAxisTargetDeg(0, baseDeg, speedPct);
-  setAxisTargetDeg(1, shDeg, speedPct);
-  setAxisTargetDeg(2, elDeg, speedPct);
+  if (armIsHomed()) {
+    if (!armCheckSoftLimits(baseDeg, shDeg, elDeg)) {
+      return false;
+    }
+    setStepperEnabled(true);
+    setAxisTargetDeg(0, baseDeg, speedPct);
+    setAxisTargetDeg(1, shDeg, speedPct);
+    setAxisTargetDeg(2, elDeg, speedPct);
+  } else {
+    if (!allowUnhomedJog) {
+      return false;
+    }
+    float cur[ARM_JOINT_COUNT] = {0.0f, 0.0f, 0.0f};
+    armGetCurrentAnglesDeg(&cur[0], &cur[1], &cur[2]);
+    const float tgt[ARM_JOINT_COUNT] = {baseDeg, shDeg, elDeg};
+
+    int moveIdx = -1;
+    int moveCount = 0;
+    for (uint8_t i = 0; i < ARM_JOINT_COUNT; ++i) {
+      const float delta = tgt[i] - cur[i];
+      if (fabsf(delta) > 0.05f) {
+        if (fabsf(delta) > UNHOMED_JOG_MAX_DELTA_DEG || fabsf(tgt[i]) > 300.0f) {
+          return false;
+        }
+        moveIdx = static_cast<int>(i);
+        ++moveCount;
+      }
+    }
+    if (moveCount != 1 || moveIdx < 0) {
+      return false;
+    }
+
+    const float deltaDeg = tgt[moveIdx] - cur[moveIdx];
+    const uint16_t effSpeed = (speedPct > UNHOMED_JOG_MAX_SPEED_PCT)
+                                  ? UNHOMED_JOG_MAX_SPEED_PCT
+                                  : ((speedPct < 10U) ? 10U : speedPct);
+
+    // If both Shoulder and Elbow are homed, enforce elbow interior limit even before Base is homed.
+    if ((s_homedAxisMask & 0x06U) == 0x06U &&
+        (moveIdx == ARM_JOINT_SHLD || moveIdx == ARM_JOINT_ELBW)) {
+      const float elInter = armComputeElbowInteriorDeg(tgt[ARM_JOINT_SHLD], tgt[ARM_JOINT_ELBW]);
+      if (elInter < ELBW_INTERIOR_MIN_DEG || elInter > ELBW_INTERIOR_MAX_DEG) {
+        return false;
+      }
+    }
+
+    setStepperEnabled(true);
+    if ((s_homedAxisMask & static_cast<uint8_t>(1U << moveIdx)) != 0U) {
+      if (tgt[moveIdx] < s_axes[moveIdx].softMinDeg || tgt[moveIdx] > s_axes[moveIdx].softMaxDeg) {
+        return false;
+      }
+      setAxisTargetDeg(static_cast<uint8_t>(moveIdx), tgt[moveIdx], effSpeed);
+    } else {
+      // Unhomed axis uses relative steps so boot origin (0,0,0) never causes false soft-limit clamping.
+      setAxisRelativeDeg(static_cast<uint8_t>(moveIdx), deltaDeg, effSpeed);
+    }
+  }
 
   s_armCmdActive  = true;
   s_armCmdSeq     = cmdSeq;
@@ -858,6 +942,10 @@ bool armStartLinear(
     bool estopLatched) {
   (void)flags;
   if (estopLatched || armIsHoming() || s_linActive || s_gripLiftState != GripLiftState::IDLE) {
+    return false;
+  }
+  if ((s_homedAxisMask & 0x06U) != 0x06U) {
+    // Require both Shoulder and Elbow homed before running Cartesian linear plan.
     return false;
   }
 
@@ -892,11 +980,11 @@ bool armStartHoming(uint8_t action, bool estopLatched, uint8_t cmdSeq) {
   s_gripLiftState = GripLiftState::IDLE;
 
   if (action == FOLD_ONLY) {
-    if (armIsHoming()) {
+    if (armIsHoming() || !armIsHomed()) {
       return false;
     }
     const bool ok = armMoveToAngles(
-        SAFE_FOLD_BASE_DEG, SAFE_FOLD_SHLD_DEG, SAFE_FOLD_ELBW_DEG, 50U, false, cmdSeq);
+        SAFE_FOLD_BASE_DEG, SAFE_FOLD_SHLD_DEG, SAFE_FOLD_ELBW_DEG, 50U, false, cmdSeq, false);
     if (ok) {
       s_armCmdType = CMD_ARM_HOME;
       if (!s_armCmdActive && s_doneCount > 0U) {
@@ -907,8 +995,20 @@ bool armStartHoming(uint8_t action, bool estopLatched, uint8_t cmdSeq) {
     return ok;
   }
 
+  const ArmSensorState& sens = sensorsArmGetState();
+  float curBaseDeg = 0.0f, curShDeg = 0.0f, curElDeg = 0.0f;
+  armGetCurrentAnglesDeg(&curBaseDeg, &curShDeg, &curElDeg);
+
+  bool needPreStage = false;
   switch (action) {
     case HOME_ALL_AND_FOLD:
+      // Cold-boot guard: if Shoulder switch is confirmed pressed (+135 deg), refuse seeking Elbow -110 deg directly.
+      if (!armIsHomed() && sens.limit_triggered[ARM_JOINT_SHLD] && sens.limit_ever_closed[ARM_JOINT_SHLD]) {
+        return false;
+      }
+      if (armIsHomed() && curShDeg > 40.0f) {
+        needPreStage = true;
+      }
       s_homeQueue[0]  = ARM_JOINT_ELBW;
       s_homeQueue[1]  = ARM_JOINT_SHLD;
       s_homeQueue[2]  = ARM_JOINT_BASE;
@@ -921,11 +1021,17 @@ bool armStartHoming(uint8_t action, bool estopLatched, uint8_t cmdSeq) {
       s_homeFoldAfter = false;
       break;
     case HOME_SHLD_ONLY:
+      if ((s_homedAxisMask & (1U << ARM_JOINT_ELBW)) != 0U && curElDeg < -17.0f) {
+        return false;
+      }
       s_homeQueue[0]  = ARM_JOINT_SHLD;
       s_homeQueueLen  = 1U;
       s_homeFoldAfter = false;
       break;
     case HOME_ELBW_ONLY:
+      if ((s_homedAxisMask & (1U << ARM_JOINT_SHLD)) != 0U && curShDeg > 42.0f) {
+        return false;
+      }
       s_homeQueue[0]  = ARM_JOINT_ELBW;
       s_homeQueueLen  = 1U;
       s_homeFoldAfter = false;
@@ -934,13 +1040,23 @@ bool armStartHoming(uint8_t action, bool estopLatched, uint8_t cmdSeq) {
       return false;
   }
 
-  s_homeTimeoutErr = false;
-  s_homeQueueIdx   = 0U;
-  s_armCmdActive   = true;
-  s_armCmdSeq      = cmdSeq;
-  s_armCmdType     = CMD_ARM_HOME;
-  s_armCmdStartMs  = millis();
-  startCurrentHomingAxis(s_armCmdStartMs);
+  s_homeTimeoutErr      = false;
+  s_homeBackoffAccumDeg = 0.0f;
+  s_homeQueueIdx        = 0U;
+  s_armCmdActive        = true;
+  s_armCmdSeq           = cmdSeq;
+  s_armCmdType          = CMD_ARM_HOME;
+  s_armCmdStartMs       = millis();
+  if (needPreStage) {
+    setStepperEnabled(true);
+    s_homingStage      = HomingStage::PRE_STAGE;
+    s_homeStageStartMs = s_armCmdStartMs;
+    setAxisTargetDeg(ARM_JOINT_BASE, curBaseDeg, 45U);
+    setAxisTargetDeg(ARM_JOINT_SHLD, HOME_PRE_STAGE_SHLD_DEG, 45U);
+    setAxisTargetDeg(ARM_JOINT_ELBW, HOME_PRE_STAGE_ELBW_DEG, 45U);
+  } else {
+    startCurrentHomingAxis(s_armCmdStartMs);
+  }
   return true;
 }
 
@@ -1054,6 +1170,7 @@ void armStopHold() {
 
 void armEmergencyStop() {
   setStepperEnabled(false);
+  s_homedAxisMask = 0U;  // Disabling steppers loses open-loop reference; require re-home.
   s_linActive     = false;
   s_gripLiftState = GripLiftState::IDLE;
   s_homingStage   = HomingStage::IDLE;
@@ -1111,8 +1228,9 @@ void armStepTick(bool estopLatched) {
     if (dirSign == HOME_DIR[i] &&
         sensorsArmIsLimitTriggered(static_cast<ArmJointIndex>(i))) {
       const bool homingThisAxis =
-          (s_homingStage == HomingStage::SEEK_FAST || s_homingStage == HomingStage::SEEK_SLOW) &&
-          (s_homeQueue[s_homeQueueIdx] == i);
+          ((s_homingStage == HomingStage::SEEK_FAST || s_homingStage == HomingStage::SEEK_SLOW) &&
+           (s_homeQueue[s_homeQueueIdx] == i)) ||
+          (s_homingStage == HomingStage::CLEARANCE && i == ARM_JOINT_SHLD);
       if (homingThisAxis || sensorsArmGetState().limit_ever_closed[i]) {
         ax.velSps        = 0.0f;
         ax.lastVelCalcUs = nowUs;
@@ -1125,6 +1243,7 @@ void armStepTick(bool estopLatched) {
     float dtSec = static_cast<float>(nowUs - ax.lastVelCalcUs) * 1.0e-6f;
     if (dtSec > 0.05f) {
       dtSec = 0.001f;
+      ax.velSps = MIN_START_VEL_SPS;  // Re-ramp softly after any blocking event
     }
     ax.lastVelCalcUs = nowUs;
 
@@ -1164,9 +1283,15 @@ void armActuatorsUpdate(uint32_t nowMs, const ArmSensorState& sensors, bool esto
 
   // 1. Non-blocking 2-stage KW12-3 homing FSM
   if (s_homingStage != HomingStage::IDLE) {
-    if (nowMs - s_homeStageStartMs >= HOME_AXIS_TIMEOUT_MS) {
-      armEmergencyStop();
-      s_homeTimeoutErr = true;
+    if (elapsedAtLeast(nowMs, s_homeStageStartMs, HOME_AXIS_TIMEOUT_MS)) {
+      abortHomingTimeout();
+      return;
+    }
+
+    if (s_homingStage == HomingStage::PRE_STAGE) {
+      if (!armIsMoving()) {
+        startCurrentHomingAxis(nowMs);
+      }
       return;
     }
 
@@ -1181,21 +1306,34 @@ void armActuatorsUpdate(uint32_t nowMs, const ArmSensorState& sensors, bool esto
       return;
     }
 
+    if (s_homingStage == HomingStage::CLEARANCE) {
+      // Coupled lift 1:1: stop Shoulder immediately if it hits its switch early,
+      // while letting Elbow finish reaching 0 deg (interior angle only widens: safe).
+      if (sensors.limit_triggered[ARM_JOINT_SHLD]) {
+        stopAxisImmediate(ARM_JOINT_SHLD);
+      }
+      if (s_axes[ARM_JOINT_ELBW].currentSteps == s_axes[ARM_JOINT_ELBW].targetSteps) {
+        stopAxisImmediate(ARM_JOINT_SHLD);
+        startCurrentHomingAxis(nowMs);  // Shoulder then runs BACKOFF+SEEK_SLOW for exact +135 deg ref
+      }
+      return;
+    }
+
     const uint8_t axIdx = s_homeQueue[s_homeQueueIdx];
     const bool trig     = sensors.limit_triggered[axIdx];
 
     if (s_homingStage == HomingStage::SEEK_FAST) {
       if (trig) {
         stopAxisImmediate(axIdx);
-        s_homingStage      = HomingStage::BACKOFF;
-        s_homeStageStartMs = nowMs;
+        s_homingStage         = HomingStage::BACKOFF;
+        s_homeStageStartMs    = nowMs;
+        s_homeBackoffAccumDeg = HOME_BACKOFF_DEG;
         setAxisRelativeDeg(
             axIdx,
             -static_cast<float>(HOME_DIR[axIdx]) * HOME_BACKOFF_DEG,
             HOME_BACKOFF_SPEED_PCT);
       } else if (s_axes[axIdx].currentSteps == s_axes[axIdx].targetSteps) {
-        armEmergencyStop();
-        s_homeTimeoutErr = true;
+        abortHomingTimeout();
       }
     } else if (s_homingStage == HomingStage::BACKOFF) {
       if (s_axes[axIdx].currentSteps == s_axes[axIdx].targetSteps) {
@@ -1206,8 +1344,11 @@ void armActuatorsUpdate(uint32_t nowMs, const ArmSensorState& sensors, bool esto
               axIdx,
               static_cast<float>(HOME_DIR[axIdx]) * (HOME_BACKOFF_DEG * 3.0f),
               HOME_SLOW_SPEED_PCT);
+        } else if (s_homeBackoffAccumDeg >= HOME_MAX_BACKOFF_DEG) {
+          // Guard against unplugged/broken NC switch or inverted motor DIR
+          abortHomingTimeout();
         } else {
-          // Creep back further until switch releases (or axis timeout fires if unplugged)
+          s_homeBackoffAccumDeg += 1.0f;
           setAxisRelativeDeg(
               axIdx,
               -static_cast<float>(HOME_DIR[axIdx]) * 1.0f,
@@ -1218,28 +1359,26 @@ void armActuatorsUpdate(uint32_t nowMs, const ArmSensorState& sensors, bool esto
       if (trig) {
         finishAxisHomedAndAdvance(axIdx, nowMs);
       } else if (s_axes[axIdx].currentSteps == s_axes[axIdx].targetSteps) {
-        armEmergencyStop();
-        s_homeTimeoutErr = true;
-      }
-    } else if (s_homingStage == HomingStage::CLEARANCE) {
-      if (s_axes[ARM_JOINT_ELBW].currentSteps == s_axes[ARM_JOINT_ELBW].targetSteps) {
-        startCurrentHomingAxis(nowMs);
+        abortHomingTimeout();
       }
     }
     return;
   }
 
-  // 2. Endstop protection during normal moves (halt motion toward triggered connected switch)
+  // 2. Endstop protection during normal moves (halt ALL 3 axes synchronously on hit)
   if (s_stepEnabled && !s_linActive) {
     for (uint8_t i = 0; i < ARM_JOINT_COUNT; ++i) {
       if (sensors.limit_triggered[i] && sensors.limit_ever_closed[i]) {
         const int32_t diff = s_axes[i].targetSteps - s_axes[i].currentSteps;
         if ((HOME_DIR[i] < 0 && diff < 0) || (HOME_DIR[i] > 0 && diff > 0)) {
-          stopAxisImmediate(i);
+          for (uint8_t k = 0; k < ARM_JOINT_COUNT; ++k) {
+            stopAxisImmediate(k);
+          }
           if (s_armCmdActive) {
             s_armCmdActive = false;
             pushDoneEvent(s_armCmdSeq, s_armCmdType, s_armCmdStartMs, ARM_DONE_LIMIT_HIT | ARM_DONE_ABORTED);
           }
+          break;
         }
       }
     }

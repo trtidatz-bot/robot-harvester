@@ -352,6 +352,25 @@ bool otaManagerUpdate(uint32_t nowMs, bool matchActive) {
 }
 
 EspNetStatusPayload otaManagerGetNetStatus(bool matchActive) {
+  static uint32_t s_lastPollMs = 0;
+  static bool     s_cacheValid = false;
+  static EspNetStatusPayload s_cached{};
+  const uint32_t nowMs = millis();
+
+  if (s_cacheValid && static_cast<int32_t>(nowMs - s_lastPollMs) >= 0 &&
+      (nowMs - s_lastPollMs) < 500UL) {
+    EspNetStatusPayload out = s_cached;
+    if (matchActive) {
+      out.ota_flags = static_cast<uint8_t>((out.ota_flags & ~OTA_FLAG_READY & ~OTA_FLAG_AP_RESCUE) | OTA_FLAG_LOCKED_MATCH);
+      if (out.wifi_state == NET_OTA_IN_PROGRESS || out.wifi_state == NET_WIFI_AP_FALLBACK) {
+        out.wifi_state = NET_WIFI_OFF;
+      }
+    } else {
+      out.ota_flags = static_cast<uint8_t>(out.ota_flags & ~OTA_FLAG_LOCKED_MATCH);
+    }
+    return out;
+  }
+
   EspNetStatusPayload s{};
   s.wifi_state       = NET_WIFI_OFF;
   s.ota_flags        = OTA_FLAG_NONE;
@@ -396,6 +415,9 @@ EspNetStatusPayload otaManagerGetNetStatus(bool matchActive) {
     }
   }
 
+  s_cached     = s;
+  s_lastPollMs = nowMs;
+  s_cacheValid = true;
   return s;
 }
 

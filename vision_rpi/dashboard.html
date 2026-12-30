@@ -202,6 +202,14 @@
     <div id="arm-lock-banner" class="lock-banner">
       TRẬN ĐẤU ĐANG CHẠY (LA16-11) &mdash; ĐÃ KHÓA HOMING, JOG TAY &amp; KẸP (HTTP 403).
     </div>
+    <div id="arm-estop-banner" class="lock-banner" style="justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+      <span id="arm-estop-text">E-STOP ĐANG KHÓA (LATCHED) &mdash; Kiểm tra nút E-Stop vật lý &amp; công tắc KW12-3 rồi bấm Mở khóa E-Stop.</span>
+      <button type="button" class="btn btn-primary btn-xs" data-standby-ctrl="1" onclick="clearEstopFromArmPanel()">Mở khóa E-Stop</button>
+    </div>
+    <div id="arm-unhomed-banner" class="lock-banner" style="background:#422006; border-color:#f59e0b; color:#fde68a;">
+      CHƯA HOMING &mdash; Chế độ <b>Unhomed Bench Jog</b>: chỉ Jog <b>1 trục &le; 15&deg;</b> (tự kẹp tốc độ &le; 25%) để test chiều motor.
+      <b>Lưu ý an toàn:</b> hạ Vai (Shoulder) xuống &le; 40&deg; (hoặc phím Serial <code>U</code>) trước khi bấm <b>Home Khuỷu (3)</b> / <b>Home All (0)</b>!
+    </div>
     <div class="arm-angles-bar">
       <div class="arm-metric"><span>Base &theta;1 (Home -90&deg;, 0&deg;=+X cây)</span><b id="arm-cur-base">--</b></div>
       <div class="arm-metric"><span>Shoulder &theta;2 (tuyệt đối +R)</span><b id="arm-cur-sh">--</b></div>
@@ -210,11 +218,11 @@
       <div class="arm-metric"><span>Tư thế Quét Cam 1 đang lưu</span><b id="arm-cur-park">-85.0&deg;, 100.0&deg;, -40.0&deg;</b></div>
     </div>
     <div class="btn-row">
-      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="triggerArmHomeAction(3)">Home Khuỷu (3)</button>
-      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="triggerArmHomeAction(2)">Home Vai (2)</button>
-      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="triggerArmHomeAction(1)">Home Đế (1)</button>
-      <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="triggerArmHomeAction(0)">Home All + Gập (0)</button>
-      <button type="button" class="btn btn-warn" data-standby-ctrl="1" onclick="triggerArmHomeAction('scan_park')">Về Tư thế Quét Cam 1</button>
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" data-arm-action="1" onclick="triggerArmHomeAction(3)">Home Khuỷu (3)</button>
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" data-arm-action="1" onclick="triggerArmHomeAction(2)">Home Vai (2)</button>
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" data-arm-action="1" onclick="triggerArmHomeAction(1)">Home Đế (1)</button>
+      <button type="button" class="btn btn-go" data-standby-ctrl="1" data-arm-action="1" onclick="triggerArmHomeAction(0)">Home All + Gập (0)</button>
+      <button type="button" class="btn btn-warn" data-standby-ctrl="1" data-arm-action="1" data-arm-homed-only="1" onclick="triggerArmHomeAction('scan_park')">Về Tư thế Quét Cam 1</button>
       <button type="button" class="btn btn-estop" data-standby-ctrl="1" onclick="stopArmHold()">DỪNG PHANH TAY (STOP_ARM)</button>
     </div>
     <div style="font-size:0.76rem; color:#94a3b8; line-height:1.45;">
@@ -225,39 +233,39 @@
       <div class="arm-jog-row">
         <div class="arm-jog-label">Base (&theta;1)<small>Soft Limit [-92&deg;, +200&deg;]</small></div>
         <div class="arm-jog-btns">
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('base', -15)">-15&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('base', -5)">-5&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('base', -1)">-1&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('base', -15)">-15&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('base', -5)">-5&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('base', -1)">-1&deg;</button>
           <input id="arm-in-base" type="number" min="-92" max="200" step="0.5" value="-85" data-standby-ctrl="1" data-arm-input="1">
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('base', 1)">+1&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('base', 5)">+5&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('base', 15)">+15&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('base', 1)">+1&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('base', 5)">+5&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('base', 15)">+15&deg;</button>
         </div>
         <span style="font-size:0.74rem; color:#64748b;">GPIO1</span>
       </div>
       <div class="arm-jog-row">
         <div class="arm-jog-label">Shoulder (&theta;2)<small>Soft Limit [-36&deg;, +140&deg;]</small></div>
         <div class="arm-jog-btns">
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('sh', -15)">-15&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('sh', -5)">-5&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('sh', -1)">-1&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('sh', -15)">-15&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('sh', -5)">-5&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('sh', -1)">-1&deg;</button>
           <input id="arm-in-sh" type="number" min="-36" max="140" step="0.5" value="100" data-standby-ctrl="1" data-arm-input="1">
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('sh', 1)">+1&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('sh', 5)">+5&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('sh', 15)">+15&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('sh', 1)">+1&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('sh', 5)">+5&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('sh', 15)">+15&deg;</button>
         </div>
         <span style="font-size:0.74rem; color:#64748b;">GPIO2</span>
       </div>
       <div class="arm-jog-row">
         <div class="arm-jog-label">Elbow (&theta;3)<small>Soft Limit [-115&deg;, +70&deg;]</small></div>
         <div class="arm-jog-btns">
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('el', -15)">-15&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('el', -5)">-5&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('el', -1)">-1&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('el', -15)">-15&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('el', -5)">-5&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('el', -1)">-1&deg;</button>
           <input id="arm-in-el" type="number" min="-115" max="70" step="0.5" value="-40" data-standby-ctrl="1" data-arm-input="1">
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('el', 1)">+1&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('el', 5)">+5&deg;</button>
-          <button type="button" class="btn btn-xs" data-standby-ctrl="1" onclick="jogArmAxis('el', 15)">+15&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('el', 1)">+1&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('el', 5)">+5&deg;</button>
+          <button type="button" class="btn btn-xs" data-standby-ctrl="1" data-arm-action="1" onclick="jogArmAxis('el', 15)">+15&deg;</button>
         </div>
         <span style="font-size:0.74rem; color:#64748b;">GPIO19</span>
       </div>
@@ -265,12 +273,12 @@
     <div class="btn-row">
       <label class="field" style="width:120px;">
         <span>Tốc độ Jog (%)</span>
-        <input id="arm-in-speed" type="number" min="10" max="100" step="5" value="30" data-standby-ctrl="1">
+        <input id="arm-in-speed" type="number" min="10" max="100" step="5" value="25" data-standby-ctrl="1">
       </label>
-      <button type="button" class="btn btn-primary" data-standby-ctrl="1" onclick="moveArmAbsolute()">Đi tới góc nhập</button>
+      <button type="button" class="btn btn-primary" data-standby-ctrl="1" data-arm-action="1" data-arm-homed-only="1" onclick="moveArmAbsolute()">Đi tới góc nhập</button>
       <button type="button" class="btn" data-standby-ctrl="1" onclick="copyCurrentArmAngles()">Lấy góc hiện tại</button>
-      <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="sendGripperCmd('open', 25)">Mở kẹp (25&deg;)</button>
-      <button type="button" class="btn btn-warn" data-standby-ctrl="1" onclick="sendGripperCmd('soft_relax', 105)">Đóng mềm (105&deg;)</button>
+      <button type="button" class="btn btn-go" data-standby-ctrl="1" data-arm-action="1" onclick="sendGripperCmd('open', 25)">Mở kẹp (25&deg;)</button>
+      <button type="button" class="btn btn-warn" data-standby-ctrl="1" data-arm-action="1" onclick="sendGripperCmd('soft_relax', 105)">Đóng mềm (105&deg;)</button>
       <button type="button" class="btn btn-go" data-standby-ctrl="1" onclick="saveCurrentAsScanPark()">Lưu góc hiện tại làm Tư thế Quét Cam 1</button>
       <button type="button" class="btn" data-standby-ctrl="1" onclick="resetScanParkDefaults()">Khôi phục (-85&deg;, 100&deg;, -40&deg;)</button>
     </div>
@@ -565,7 +573,14 @@
     let arucoInputsDirty = false;
     let poseInputsDirty = false;
     let armInputsDirty = false;
+    let armCmdInFlight = false;
+    let armCmdTimer = null;
+    let armMsgUserActive = false;
+    let lastMatchLocked = false;
     let lastArmData = null;
+    let sensorsInFlight = false;
+    let statusInFlight = false;
+    let fsmInFlight = false;
     let arucoDictsLoaded = false;
     let imuState = {
       curRoll: 0, curPitch: 0, curYaw: 0,
@@ -604,24 +619,72 @@
       }
     }
 
-    function updateArmUI(arm) {
+    function syncArmButtonsState() {
+      const arm = lastArmData || {};
+      const locked = Boolean(lastMatchLocked);
+      const homed = Boolean(arm.arm_homed);
+      const busy = Boolean(armCmdInFlight || arm.arm_busy);
+      document.querySelectorAll("[data-arm-action='1']").forEach(function(el) {
+        const homedOnly = el.getAttribute("data-arm-homed-only") === "1";
+        el.disabled = locked || busy || (homedOnly && !homed);
+      });
+    }
+
+    function setArmMsg(text, cls) {
+      armMsgUserActive = true;
+      setMsg("arm-msg", text, cls);
+    }
+
+    async function fetchWithTimeout(url, opts, timeoutMs) {
+      const ctrl = new AbortController();
+      const tid = setTimeout(function() { ctrl.abort(); }, timeoutMs || 1500);
+      try {
+        return await fetch(url, Object.assign({}, opts || {}, { signal: ctrl.signal }));
+      } finally {
+        clearTimeout(tid);
+      }
+    }
+
+    function updateArmUI(arm, safety) {
       if (!arm) return;
       lastArmData = arm;
+      const estopLatched = Boolean(arm.estop_latched || (safety && safety.estop_latched));
       const bState = document.getElementById("b-arm-state");
       const bHomed = document.getElementById("b-arm-homed");
       const bKwB = document.getElementById("b-kw-base");
       const bKwS = document.getElementById("b-kw-shld");
       const bKwE = document.getElementById("b-kw-elbw");
+      const estopBanner = document.getElementById("arm-estop-banner");
+      const estopText = document.getElementById("arm-estop-text");
+      const unhomedBanner = document.getElementById("arm-unhomed-banner");
+
       if (bState) {
         if (!arm.connected) { bState.className = "badge"; bState.textContent = "ARM: WAIT"; }
+        else if (estopLatched) { bState.className = "badge fail"; bState.textContent = "ARM: E-STOP LATCHED"; }
         else if (arm.home_timeout) { bState.className = "badge fail"; bState.textContent = "ARM: HOME TIMEOUT"; }
-        else if (arm.arm_busy) { bState.className = "badge warn"; bState.textContent = "ARM: BUSY"; }
+        else if (arm.arm_busy || armCmdInFlight) { bState.className = "badge warn"; bState.textContent = "ARM: BUSY"; }
         else { bState.className = "badge ok"; bState.textContent = "ARM: IDLE"; }
       }
       if (bHomed) {
         bHomed.className = arm.arm_homed ? "badge ok" : "badge warn";
         bHomed.textContent = arm.arm_homed ? "HOMED" : "CHƯA HOME";
       }
+      if (estopBanner) {
+        if (arm.connected && estopLatched) {
+          estopBanner.style.display = "flex";
+          if (estopText) {
+            estopText.textContent = arm.home_timeout
+              ? "E-STOP ĐANG KHÓA do HOME_TIMEOUT (0x08) — Kiểm tra công tắc KW12-3, chiều quay *_DIR_INVERT rồi bấm 'Mở khóa E-Stop'."
+              : "E-STOP ĐANG KHÓA (LATCHED) — Kiểm tra nút E-Stop vật lý rồi bấm 'Mở khóa E-Stop' để điều khiển cánh tay.";
+          }
+        } else {
+          estopBanner.style.display = "none";
+        }
+      }
+      if (unhomedBanner) {
+        unhomedBanner.style.display = (arm.connected && !estopLatched && !arm.arm_homed) ? "block" : "none";
+      }
+
       const setKw = function(el, label, hit) {
         if (!el) return;
         if (!arm.connected) { el.className = "badge"; el.textContent = label + ": --"; }
@@ -636,32 +699,98 @@
       document.getElementById("arm-cur-base").textContent = hasAngles ? (Number(arm.base_deg).toFixed(1) + "\u00B0") : "--";
       document.getElementById("arm-cur-sh").textContent = hasAngles ? (Number(arm.sh_deg).toFixed(1) + "\u00B0") : "--";
       document.getElementById("arm-cur-el").textContent = hasAngles ? (Number(arm.el_deg).toFixed(1) + "\u00B0") : "--";
-      document.getElementById("arm-cur-inter").textContent = arm.elbow_interior_deg != null ? (Number(arm.elbow_interior_deg).toFixed(1) + "\u00B0") : "--";
+      const elInterEl = document.getElementById("arm-cur-inter");
+      if (arm.elbow_interior_deg != null) {
+        const iv = Number(arm.elbow_interior_deg);
+        elInterEl.textContent = iv.toFixed(1) + "\u00B0";
+        elInterEl.style.color = (iv < 28 || iv > 155) ? "#fca5a5" : "#86efac";
+      } else {
+        elInterEl.textContent = "--";
+        elInterEl.style.color = "#f8fafc";
+      }
 
-      if (hasAngles && !armInputsDirty) {
+      // Chỉ auto-fill 3 ô nhập khi ĐÃ HOMED (tránh ghi đè thành 0,0,0 lúc mới boot)
+      if (hasAngles && arm.arm_homed && !armInputsDirty) {
         document.getElementById("arm-in-base").value = Number(arm.base_deg).toFixed(1);
         document.getElementById("arm-in-sh").value = Number(arm.sh_deg).toFixed(1);
         document.getElementById("arm-in-el").value = Number(arm.el_deg).toFixed(1);
       }
       if (arm.scan_park_pose_deg) updateArmScanParkDisplay(arm.scan_park_pose_deg);
+
+      if (!armMsgUserActive && arm.connected) {
+        if (estopLatched) {
+          setMsg("arm-msg", "Đã nối ESP32-S3 — E-STOP đang khóa. Bấm 'Mở khóa E-Stop' ở banner đỏ phía trên trước khi Homing/Jog.", "err");
+        } else if (!arm.arm_homed) {
+          setMsg("arm-msg", "Đã nối ESP32-S3 — CHƯA HOME. Có thể Jog thử chiều 1 trục (<=15°, <=25%) hoặc bấm Home (3 → 2 → 1).", "");
+        } else {
+          setMsg("arm-msg", "Đã nối ESP32-S3 — ĐÃ HOME đủ 3 trục, sẵn sàng hiệu chỉnh & lưu Tư thế Quét Cam 1.", "ok");
+        }
+      }
+      syncArmButtonsState();
+    }
+
+    async function clearEstopFromArmPanel() {
+      setArmMsg("Đang gửi lệnh Mở khóa E-Stop...", "");
+      try {
+        const res = await fetch("/api/drive/command", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "clear_estop" })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ack) {
+          setArmMsg("Chưa mở khóa được E-Stop (" + res.status + "): " + (data.error || "Không nhận ACK từ ESP32."), "err");
+          return;
+        }
+        await pollSensors();
+        if (lastArmData && lastArmData.estop_latched) {
+          setArmMsg("ESP32 đã nhận lệnh nhưng E-Stop VẪN KHÓA — kiểm tra nút E-Stop vật lý hoặc lỗi phần cứng.", "err");
+        } else {
+          setArmMsg("Đã mở khóa E-Stop thành công. Lưu ý cần Homing lại trước khi đi tới góc tuyệt đối.", "ok");
+        }
+      } catch (e) {
+        setArmMsg("Lỗi mở khóa E-Stop: " + e, "err");
+      }
+    }
+
+    function beginArmCmd(lbl, showTimer) {
+      armCmdInFlight = true;
+      syncArmButtonsState();
+      if (armCmdTimer) { clearInterval(armCmdTimer); armCmdTimer = null; }
+      if (showTimer) {
+        const t0 = Date.now();
+        setArmMsg("Đang thực thi: " + lbl + " (0s)...", "");
+        armCmdTimer = setInterval(function() {
+          const sec = Math.floor((Date.now() - t0) / 1000);
+          setArmMsg("Đang thực thi: " + lbl + " (" + sec + "s)... Bấm DỪNG PHANH TAY nếu cần ngắt khẩn.", "");
+        }, 1000);
+      } else {
+        setArmMsg("Đang thực thi: " + lbl + "...", "");
+      }
+    }
+
+    function endArmCmd() {
+      armCmdInFlight = false;
+      if (armCmdTimer) { clearInterval(armCmdTimer); armCmdTimer = null; }
+      syncArmButtonsState();
     }
 
     function getArmJogSpeed() {
       const val = Number(document.getElementById("arm-in-speed").value);
-      if (!Number.isFinite(val)) return 30;
+      if (!Number.isFinite(val)) return 25;
       return Math.max(10, Math.min(100, Math.round(val)));
     }
 
     function copyCurrentArmAngles() {
       if (!lastArmData || lastArmData.base_deg == null) {
-        setMsg("arm-msg", "Chưa có góc hiện tại từ ESP32-S3 để chép.", "err");
+        setArmMsg("Chưa có góc hiện tại từ ESP32-S3 để chép.", "err");
         return;
       }
       document.getElementById("arm-in-base").value = Number(lastArmData.base_deg).toFixed(1);
       document.getElementById("arm-in-sh").value = Number(lastArmData.sh_deg).toFixed(1);
       document.getElementById("arm-in-el").value = Number(lastArmData.el_deg).toFixed(1);
       armInputsDirty = false;
-      setMsg("arm-msg", "Đã chép góc hiện tại vào 3 ô nhập.", "ok");
+      setArmMsg("Đã chép góc hiện tại vào 3 ô nhập.", "ok");
     }
 
     async function triggerArmHomeAction(action) {
@@ -674,7 +803,13 @@
         scan_park: "Về Tư thế Quét Cam 1"
       };
       const lbl = labels[action] || ("action=" + action);
-      setMsg("arm-msg", "Đang thực thi: " + lbl + "...", "");
+      if ((action === 0 || action === 3) && lastArmData && !lastArmData.arm_homed) {
+        const okGo = window.confirm(
+          "Cánh tay đang CHƯA HOME.\nHãy chắc chắn Vai (Shoulder) đã hạ <= 40° (không gập sát về sau như SAFE_FOLD +100°) và tay sẵn trên nút E-Stop vật lý trước khi chạy " + lbl + ".\n\nTiếp tục?"
+        );
+        if (!okGo) return;
+      }
+      beginArmCmd(lbl, action === 0 || action === 1 || action === 2 || action === 3);
       try {
         const res = await fetch("/api/arm/home", {
           method: "POST",
@@ -683,16 +818,18 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setMsg("arm-msg", "Lỗi " + lbl + " (" + res.status + "): " + (data.error || "ERR"), "err");
+          setArmMsg("Lỗi " + lbl + " (" + res.status + "): " + (data.error || "ERR"), "err");
           return;
         }
         armInputsDirty = false;
         const done = data.arm_done_dict;
-        const pos = done ? (" (" + Number(done.base_deg).toFixed(1) + "\u00B0, " + Number(done.sh_deg).toFixed(1) + "\u00B0, " + Number(done.el_deg).toFixed(1) + "\u00B0)") : "";
-        setMsg("arm-msg", "Hoàn tất: " + lbl + pos, "ok");
+        const pos = done ? (" (" + Number(done.arm_base_deg).toFixed(1) + "\u00B0, " + Number(done.arm_sh_deg).toFixed(1) + "\u00B0, " + Number(done.arm_el_deg).toFixed(1) + "\u00B0)") : "";
+        setArmMsg("Hoàn tất: " + lbl + pos, "ok");
         pollSensors();
       } catch (e) {
-        setMsg("arm-msg", "Lỗi gọi /api/arm/home: " + e, "err");
+        setArmMsg("Lỗi gọi /api/arm/home: " + e, "err");
+      } finally {
+        endArmCmd();
       }
     }
 
@@ -701,7 +838,7 @@
       if (axis === "base") payload.delta_base_deg = Number(deltaDeg);
       else if (axis === "sh") payload.delta_sh_deg = Number(deltaDeg);
       else if (axis === "el") payload.delta_el_deg = Number(deltaDeg);
-      setMsg("arm-msg", "Đang Jog " + axis + " " + (deltaDeg > 0 ? "+" : "") + deltaDeg + "\u00B0...", "");
+      beginArmCmd("Jog " + axis + " " + (deltaDeg > 0 ? "+" : "") + deltaDeg + "\u00B0", false);
       try {
         const res = await fetch("/api/arm/move", {
           method: "POST",
@@ -710,19 +847,18 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setMsg("arm-msg", "Jog bị từ chối (" + res.status + "): " + (data.error || "ERR"), "err");
+          setArmMsg("Jog bị từ chối (" + res.status + "): " + (data.error || "ERR"), "err");
           return;
         }
         armInputsDirty = false;
         const tgt = data.target_deg || [];
-        setMsg(
-          "arm-msg",
-          "Đã tới [" + tgt.map(function(v) { return Number(v).toFixed(1) + "\u00B0"; }).join(", ") + "] | khuỷu trong " + Number(data.elbow_interior_deg ?? 0).toFixed(1) + "\u00B0.",
-          "ok"
-        );
+        const tag = data.unhomed_jog ? " [Unhomed Bench Jog " + data.speed_pct + "%]" : (" | khuỷu trong " + Number(data.elbow_interior_deg ?? 0).toFixed(1) + "\u00B0");
+        setArmMsg("Đã tới [" + tgt.map(function(v) { return Number(v).toFixed(1) + "\u00B0"; }).join(", ") + "]" + tag + ".", "ok");
         pollSensors();
       } catch (e) {
-        setMsg("arm-msg", "Lỗi gọi /api/arm/move: " + e, "err");
+        setArmMsg("Lỗi gọi /api/arm/move: " + e, "err");
+      } finally {
+        endArmCmd();
       }
     }
 
@@ -733,7 +869,7 @@
         el_deg: Number(document.getElementById("arm-in-el").value),
         speed_pct: getArmJogSpeed()
       };
-      setMsg("arm-msg", "Đang di chuyển tới (" + payload.base_deg + "\u00B0, " + payload.sh_deg + "\u00B0, " + payload.el_deg + "\u00B0)...", "");
+      beginArmCmd("Di chuyển tới (" + payload.base_deg + "\u00B0, " + payload.sh_deg + "\u00B0, " + payload.el_deg + "\u00B0)", false);
       try {
         const res = await fetch("/api/arm/move", {
           method: "POST",
@@ -742,14 +878,16 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setMsg("arm-msg", "Từ chối (" + res.status + "): " + (data.error || "ERR"), "err");
+          setArmMsg("Từ chối (" + res.status + "): " + (data.error || "ERR"), "err");
           return;
         }
         armInputsDirty = false;
-        setMsg("arm-msg", "Đã di chuyển tới góc mục tiêu | khuỷu trong " + Number(data.elbow_interior_deg ?? 0).toFixed(1) + "\u00B0.", "ok");
+        setArmMsg("Đã di chuyển tới góc mục tiêu | khuỷu trong " + Number(data.elbow_interior_deg ?? 0).toFixed(1) + "\u00B0.", "ok");
         pollSensors();
       } catch (e) {
-        setMsg("arm-msg", "Lỗi gọi /api/arm/move: " + e, "err");
+        setArmMsg("Lỗi gọi /api/arm/move: " + e, "err");
+      } finally {
+        endArmCmd();
       }
     }
 
@@ -762,17 +900,18 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setMsg("arm-msg", "Lỗi dừng phanh tay (" + res.status + "): " + (data.error || "ERR"), "err");
+          setArmMsg("Lỗi dừng phanh tay (" + res.status + "): " + (data.error || "ERR"), "err");
           return;
         }
-        setMsg("arm-msg", "Đã gửi STOP_ARM_ONLY — giữ phanh tĩnh stepper (EN=LOW).", "ok");
+        setArmMsg("Đã gửi STOP_ARM_ONLY — giữ phanh tĩnh stepper (EN=LOW).", "ok");
         pollSensors();
       } catch (e) {
-        setMsg("arm-msg", "Lỗi gọi /api/arm/stop: " + e, "err");
+        setArmMsg("Lỗi gọi /api/arm/stop: " + e, "err");
       }
     }
 
     async function sendGripperCmd(action, angleDeg) {
+      beginArmCmd("Kẹp MG996R [" + action + "]", false);
       try {
         const res = await fetch("/api/arm/gripper", {
           method: "POST",
@@ -781,13 +920,15 @@
         });
         const data = await res.json();
         if (!res.ok) {
-          setMsg("arm-msg", "Lỗi kẹp MG996R (" + res.status + "): " + (data.error || "ERR"), "err");
+          setArmMsg("Lỗi kẹp MG996R (" + res.status + "): " + (data.error || "ERR"), "err");
           return;
         }
-        setMsg("arm-msg", "Hoàn tất lệnh kẹp [" + action + "] (" + angleDeg + "\u00B0).", "ok");
+        setArmMsg("Hoàn tất lệnh kẹp [" + action + "] (" + angleDeg + "\u00B0).", "ok");
         pollSensors();
       } catch (e) {
-        setMsg("arm-msg", "Lỗi gọi /api/arm/gripper: " + e, "err");
+        setArmMsg("Lỗi gọi /api/arm/gripper: " + e, "err");
+      } finally {
+        endArmCmd();
       }
     }
 
@@ -1381,14 +1522,16 @@
     }
 
     async function pollSensors() {
-      if (document.hidden) return;
+      if (document.hidden || sensorsInFlight) return;
+      sensorsInFlight = true;
       try {
-        const res = await fetch("/api/sensors", { cache: "no-store" });
+        const res = await fetchWithTimeout("/api/sensors", { cache: "no-store" }, 1500);
         if (!res.ok) return;
         const s = await res.json();
         const saf = s.safety || {}, cfg = s.drive_config || {}, imu = s.imu_odom;
-        if (s.arm) updateArmUI(s.arm);
-        applySafetyLock(Boolean(saf.match_active), saf.match_elapsed_s || 0, Boolean(saf.estop_latched));
+        lastMatchLocked = Boolean(saf.match_active);
+        applySafetyLock(lastMatchLocked, saf.match_elapsed_s || 0, Boolean(saf.estop_latched));
+        if (s.arm) updateArmUI(s.arm, saf);
         const bOta = document.getElementById("b-ota");
         if (bOta) {
           const net = s.esp_net || null;
@@ -1431,12 +1574,17 @@
         } else {
           imuState.imuOk = false; bImu.className = "badge warn"; bImu.textContent = "IMU: WAIT";
         }
-      } catch (_e) {}
+      } catch (_e) {
+      } finally {
+        sensorsInFlight = false;
+      }
     }
 
     async function pollStatus() {
+      if (document.hidden || statusInFlight) return;
+      statusInFlight = true;
       try {
-        const res = await fetch("/api/status", { cache: "no-store" });
+        const res = await fetchWithTimeout("/api/status", { cache: "no-store" }, 1500);
         if (!res.ok) return;
         const d = await res.json();
         const c1 = d.cam_main || {}, c2 = d.cam_tree || {}, u = d.uart || {};
@@ -1464,7 +1612,10 @@
           "</b>, FruitOnly: <b>" + (d.fruit_only_count ?? 0) + "</b>) &bull; " +
           "Quality: <b>" + (fq.status || "--") + "</b> (Sharp: " +
           (fq.laplacian_var != null ? Number(fq.laplacian_var).toFixed(0) : "--") + ")";
-      } catch (_e) {}
+      } catch (_e) {
+      } finally {
+        statusInFlight = false;
+      }
     }
 
     async function pollGitStatus() {
@@ -1497,8 +1648,10 @@
     }
 
     async function pollFsmStatus() {
+      if (document.hidden || fsmInFlight) return;
+      fsmInFlight = true;
       try {
-        const res = await fetch("/api/fsm/status", { cache: "no-store" });
+        const res = await fetchWithTimeout("/api/fsm/status", { cache: "no-store" }, 1500);
         if (!res.ok) return;
         const f = await res.json();
         const badge = document.getElementById("b-fsm-badge");
@@ -1512,7 +1665,10 @@
             " | Giao: " + (f.delivered_count ?? 0) +
             " | Cây: [" + (f.trees_visited || []).join(",") + "]";
         }
-      } catch (_e) {}
+      } catch (_e) {
+      } finally {
+        fsmInFlight = false;
+      }
     }
 
     async function triggerArmHome() {
