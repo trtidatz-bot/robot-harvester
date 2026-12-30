@@ -83,8 +83,8 @@ constexpr uint32_t HOME_AXIS_TIMEOUT_MS     = 18000UL;
 
 // Flip to true if physical stepper wiring moves opposite to math convention (+Base = CCW from top).
 constexpr bool     BASE_DIR_INVERT          = false;
-constexpr bool     SHLD_DIR_INVERT          = false;
-constexpr bool     ELBW_DIR_INVERT          = false;
+constexpr bool     SHLD_DIR_INVERT          = true;
+constexpr bool     ELBW_DIR_INVERT          = true;
 
 constexpr uint32_t UART1_BAUD               = 115200UL;
 constexpr uint32_t UART_LINK_TIMEOUT_MS     = 3000UL;

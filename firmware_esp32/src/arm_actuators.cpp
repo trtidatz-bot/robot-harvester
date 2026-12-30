@@ -20,7 +20,8 @@ constexpr float MIN_START_VEL_SPS  = 120.0f;
 
 // Servo LEDC setup (channel 4 so drive 0..3 stay isolated)
 constexpr uint8_t  SERVO_LEDC_RES_BITS = 14;
-constexpr uint32_t SERVO_LEDC_MAX_RAW  = (1UL << SERVO_LEDC_RES_BITS) - 1UL;  // 16383
+constexpr uint8_t  SERVO_LEDC_FALLBACK_BITS = 12;
+uint32_t           s_servoLedcMaxRaw   = (1UL << SERVO_LEDC_RES_BITS) - 1UL;  // 16383
 constexpr uint8_t  LEDC_CH_SERVO_GRIP  = 4;
 constexpr uint16_t SERVO_MIN_US        = 500U;
 constexpr uint16_t SERVO_MAX_US        = 2500U;
@@ -237,7 +238,7 @@ void writeServoAngle(uint8_t pin, uint8_t ledcCh, uint8_t angleDeg) {
   const uint8_t clampedDeg = (angleDeg <= 180U) ? angleDeg : 180U;
   const uint32_t pulseUs = SERVO_MIN_US +
       (static_cast<uint32_t>(clampedDeg) * (SERVO_MAX_US - SERVO_MIN_US)) / 180UL;
-  const uint32_t duty = (pulseUs * SERVO_LEDC_MAX_RAW) / SERVO_PERIOD_US;
+  const uint32_t duty = (pulseUs * s_servoLedcMaxRaw) / SERVO_PERIOD_US;
   writeServoDuty(pin, ledcCh, duty);
 }
 
@@ -804,8 +805,25 @@ void armActuatorsInit() {
   }
 
 #if defined(ESP_ARDUINO_VERSION_MAJOR) && (ESP_ARDUINO_VERSION_MAJOR >= 3)
-  ledcAttach(PIN_SERVO_GRIP, SERVO_PWM_FREQ_HZ, SERVO_LEDC_RES_BITS);
+  s_servoLedcMaxRaw = (1UL << SERVO_LEDC_RES_BITS) - 1UL;
+  if (!ledcAttach(PIN_SERVO_GRIP, SERVO_PWM_FREQ_HZ, SERVO_LEDC_RES_BITS)) {
+    Serial.printf("[ARM] WARN: ledcAttach(GPIO%u, %luHz, %ubit) failed, trying %ubit...\n",
+                  static_cast<unsigned>(PIN_SERVO_GRIP),
+                  static_cast<unsigned long>(SERVO_PWM_FREQ_HZ),
+                  static_cast<unsigned>(SERVO_LEDC_RES_BITS),
+                  static_cast<unsigned>(SERVO_LEDC_FALLBACK_BITS));
+    if (ledcAttach(PIN_SERVO_GRIP, SERVO_PWM_FREQ_HZ, SERVO_LEDC_FALLBACK_BITS)) {
+      s_servoLedcMaxRaw = (1UL << SERVO_LEDC_FALLBACK_BITS) - 1UL;
+      Serial.printf("[ARM] OK: Servo GPIO%u attached at %ubit fallback.\n",
+                    static_cast<unsigned>(PIN_SERVO_GRIP),
+                    static_cast<unsigned>(SERVO_LEDC_FALLBACK_BITS));
+    } else {
+      Serial.printf("[ARM] ERROR: Servo GPIO%u ledcAttach failed completely!\n",
+                    static_cast<unsigned>(PIN_SERVO_GRIP));
+    }
+  }
 #else
+  s_servoLedcMaxRaw = (1UL << SERVO_LEDC_RES_BITS) - 1UL;
   ledcSetup(LEDC_CH_SERVO_GRIP, SERVO_PWM_FREQ_HZ, SERVO_LEDC_RES_BITS);
   ledcAttachPin(PIN_SERVO_GRIP, LEDC_CH_SERVO_GRIP);
 #endif
@@ -881,7 +899,7 @@ bool armMoveToAngles(
     int moveCount = 0;
     for (uint8_t i = 0; i < ARM_JOINT_COUNT; ++i) {
       const float delta = tgt[i] - cur[i];
-      if (fabsf(delta) > 0.05f) {
+      if (fabsf(delta) > 0.15f) {
         if (fabsf(delta) > UNHOMED_JOG_MAX_DELTA_DEG || fabsf(tgt[i]) > 300.0f) {
           return false;
         }

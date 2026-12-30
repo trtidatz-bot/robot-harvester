@@ -216,6 +216,7 @@
       <div class="arm-metric"><span>Elbow &theta;3 (tuyệt đối +R)</span><b id="arm-cur-el">--</b></div>
       <div class="arm-metric"><span>Góc khuỷu trong [28..155&deg;]</span><b id="arm-cur-inter">--</b></div>
       <div class="arm-metric"><span>Tư thế Quét Cam 1 đang lưu</span><b id="arm-cur-park">-85.0&deg;, 100.0&deg;, -40.0&deg;</b></div>
+      <div class="arm-metric"><span>Kẹp MG996R &amp; Lệnh cuối (0x25)</span><b id="arm-cur-last">--</b></div>
     </div>
     <div class="btn-row">
       <button type="button" class="btn btn-primary" data-standby-ctrl="1" data-arm-action="1" onclick="triggerArmHomeAction(3)">Home Khuỷu (3)</button>
@@ -717,6 +718,28 @@
       }
       if (arm.scan_park_pose_deg) updateArmScanParkDisplay(arm.scan_park_pose_deg);
 
+      const elLast = document.getElementById("arm-cur-last");
+      if (elLast) {
+        const d = arm.latest_arm_done;
+        if (d) {
+          const cmdHex = "0x" + Number(d.cmd_type ?? 0).toString(16).toUpperCase().padStart(2, "0");
+          const tags = [];
+          if (d.ok) tags.push("OK");
+          if (d.homed) tags.push("HOMED");
+          if (d.limit_hit) tags.push("LIMIT");
+          if (d.timeout) tags.push("TIMEOUT");
+          if (d.aborted) tags.push("ABORTED");
+          if (d.grip_relaxed) tags.push("RELAX");
+          const tagTxt = tags.length ? tags.join("|") : ("0x" + Number(d.status_flags ?? 0).toString(16).toUpperCase());
+          const gripTxt = (d.grip_angle_deg != null) ? (Number(d.grip_angle_deg) + "\u00B0") : "--";
+          elLast.textContent = "Kẹp " + gripTxt + " | " + cmdHex + " " + tagTxt + " (" + Number(d.duration_ms ?? 0) + "ms)";
+          elLast.style.color = d.ok ? "#86efac" : "#fca5a5";
+        } else {
+          elLast.textContent = "--";
+          elLast.style.color = "#f8fafc";
+        }
+      }
+
       if (!armMsgUserActive && arm.connected) {
         if (estopLatched) {
           setMsg("arm-msg", "Đã nối ESP32-S3 — E-STOP đang khóa. Bấm 'Mở khóa E-Stop' ở banner đỏ phía trên trước khi Homing/Jog.", "err");
@@ -923,7 +946,9 @@
           setArmMsg("Lỗi kẹp MG996R (" + res.status + "): " + (data.error || "ERR"), "err");
           return;
         }
-        setArmMsg("Hoàn tất lệnh kẹp [" + action + "] (" + angleDeg + "\u00B0).", "ok");
+        const done = data.arm_done_dict;
+        const gripActual = (done && done.grip_angle_deg != null) ? (", góc thực " + done.grip_angle_deg + "\u00B0" + (done.grip_relaxed ? " [RELAX]" : "")) : "";
+        setArmMsg("Hoàn tất lệnh kẹp [" + action + "] (yêu cầu " + angleDeg + "\u00B0" + gripActual + ").", "ok");
         pollSensors();
       } catch (e) {
         setArmMsg("Lỗi gọi /api/arm/gripper: " + e, "err");
