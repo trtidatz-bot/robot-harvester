@@ -54,30 +54,30 @@ class TestCameraPoseAndStepProtocol(unittest.TestCase):
         )
 
         defaults = default_camera_pose_config()
-        self.assertEqual(defaults["z_mm"], 425.0)
+        self.assertEqual(defaults["z_mm"], 1209.0)
         self.assertEqual(defaults["stereo_num_stops"], 3)
         self.assertEqual(defaults["stereo_step_mm"], 150.0)
 
         with tempfile.TemporaryDirectory() as tmp:
             missing = Path(tmp) / "missing_pose.json"
-            self.assertEqual(load_camera_pose_config(missing)["z_mm"], 425.0)
+            self.assertEqual(load_camera_pose_config(missing)["z_mm"], 1209.0)
             self.assertFalse(missing.exists())
 
             cfg_path = Path(tmp) / "camera_pose_config.json"
-            saved = save_camera_pose_config({"z_mm": 520.0, "pitch_deg": 12.5, "portrait_rotation": "90_ccw"}, cfg_path)
-            self.assertEqual(saved["z_mm"], 520.0)
+            saved = save_camera_pose_config({"z_mm": 1209.0, "pitch_deg": 12.5, "portrait_rotation": "90_ccw"}, cfg_path)
+            self.assertEqual(saved["z_mm"], 1209.0)
             loaded = load_camera_pose_config(cfg_path)
-            self.assertEqual(loaded["z_mm"], 520.0)
+            self.assertEqual(loaded["z_mm"], 1209.0)
             self.assertEqual(loaded["pitch_deg"], 12.5)
             self.assertEqual(loaded["portrait_rotation"], "90_ccw")
 
             t_mat = camera_pose_to_matrix(loaded)
             self.assertEqual(t_mat.shape, (4, 4))
-            self.assertAlmostEqual(float(t_mat[2, 3]), 520.0, places=3)
+            self.assertAlmostEqual(float(t_mat[2, 3]), 1209.0, places=3)
 
         for bad in (
             {"z_mm": 100.0},
-            {"z_mm": 900.0},
+            {"z_mm": 1700.0},
             {"stereo_num_stops": 4},
             {"stereo_step_mm": 50.0},
             {"portrait_rotation": "45_deg"},
@@ -181,11 +181,11 @@ class TestCameraPoseAndStepProtocol(unittest.TestCase):
     def test_detach_workspace_high_and_low_fruit(self) -> None:
         from vision_config import check_clamshell_detach_workspace
 
-        ok_hi, _, rz_hi = check_clamshell_detach_workspace((450.0, 125.0, 750.0))
+        ok_hi, _, rz_hi = check_clamshell_detach_workspace((550.0, 125.0, 750.0))
         self.assertTrue(ok_hi)
         self.assertEqual(rz_hi, (-30.0, -55.0))
 
-        ok_lo, _, rz_lo = check_clamshell_detach_workspace((450.0, 125.0, 260.0))
+        ok_lo, _, rz_lo = check_clamshell_detach_workspace((650.0, 125.0, 290.0))
         self.assertTrue(ok_lo)
         self.assertEqual(rz_lo, (-40.0, -25.0))
 
@@ -371,7 +371,7 @@ class TestFruitScanPipeline(unittest.TestCase):
             try:
                 with urllib.request.urlopen(f"{base}/api/camera/pose", timeout=2.0) as r:
                     data = json.loads(r.read().decode("utf-8"))
-                    self.assertEqual(data["config"]["z_mm"], 425.0)
+                    self.assertEqual(data["config"]["z_mm"], 1209.0)
 
                 req = urllib.request.Request(
                     f"{base}/api/camera/pose",

@@ -63,7 +63,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `0x02` | `MSG_NACK` | Hai chiều | `2B` (`<BB`) | `nack_seq`, `err_code` |
 | `0x10` | `MSG_HEARTBEAT` | Hai chiều | `0..4B` | Gói giữ nhịp dự phòng (rỗng hoặc `uptime_s`) |
 | `0x11` | `MSG_VISION_HEALTH` | RPi → ESP32 | **`12B`** (`<BBHHBBBBH`) | Trạng thái 2 camera, FPS, số ArUco trái, ID ArUco cây, FSM state |
-| `0x21` | `MSG_ESP_TELEMETRY` | ESP32 → RPi | **`10B`** (`<BHBhhh`) | Trạng thái trận đấu `230s`, mã lỗi HW, góc ước lượng 3 khớp cánh tay |
+| `0x21` | `MSG_ESP_TELEMETRY` | ESP32 → RPi (`1 Hz` / `5 Hz` khi tay chạy) | **`10B`** (`<BHBhhh`) | Trạng thái trận đấu `230s`, mã lỗi HW (đẩy ngay khi đổi `hw_err_mask`), góc ước lượng 3 khớp cánh tay |
 | `0x22` | `MSG_IMU_ODOM` | ESP32 → RPi (`5 Hz`) | **`34B`** (`<hhhhhhhhhhhiiHBB`) | Góc Euler MPU6050, Accel/Gyro, vận tốc & quãng đường 2 bánh, cờ E-Stop / settled |
 | `0x23` | `MSG_NET_STATUS` | ESP32 → RPi (`0.5 Hz` / on-change) | **`10B`** (`<BB4sbbH`) | Trạng thái Wi-Fi, IPv4, RSSI, cờ sẵn sàng/khóa `ArduinoOTA` |
 | `0x24` | `MSG_STEP_DONE` | ESP32 → RPi (on-event) | **`16B`** (`<ihhhhHBB`) | Chốt bước nhích Motion-Stereo: `ΔY` (`0.1 mm`), `ΔL−ΔR`, `Δyaw` (`0.01°` zero-bias), `Δpitch`/`Δroll` (`0.1°`) |
@@ -73,7 +73,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 | `0x32` | `CMD_SET_SPEED_CFG` | RPi → ESP32 | **`6B`** (`<HBBH`) | Cấu hình vận tốc chuẩn từ Web (`mm/s`), `max_pwm <= 80%`, `diff_ratio` |
 | `0x40` | `CMD_ARM_MOVE` | RPi → ESP32 | **`8B`** (`<hhhH`) | Gửi góc mục tiêu `(theta_base, theta_sh, theta_el)` kèm Soft Limit |
 | `0x41` | `CMD_GRIPPER` | RPi → ESP32 | **`2B`** (`<BB`) | Đóng/mở `MG996R` ngàm kẹp (Ramp `3°/20ms`, hỗ trợ `GRIP_CLOSE_SOFT_RELAX` & nhấc Z `+25 mm`) |
-| `0x43` | `CMD_ARM_HOME` | RPi → ESP32 | **`1B`** (`<B`) | Chạy chu trình Homing `3× KW12-3` (`Khuỷu -> Vai -> Đế`) & gập tay `SAFE_FOLD (-90°, 100°, -40°)` |
+| `0x43` | `CMD_ARM_HOME` | RPi → ESP32 | **`1B`** (`<B`) | Chạy chu trình Homing `3× KW12-3` (`Khuỷu -> Vai -> Đế -90°`) & gập tay `SAFE_FOLD (-85°, 100°, -40°)` |
 | `0x44` | `CMD_ARM_LINEAR` | RPi → ESP32 | **`8B`** (`<hhHBB`) | Di chuyển tuyến tính `(ΔR, ΔZ)` khóa cứng `Base` (Pre-Check nguyên tử `<= 32` điểm) |
 
 ### 4.1. Chi tiết `0x11 MSG_VISION_HEALTH` (`12 bytes`, struct `<BBHHBBBBH`)
@@ -97,6 +97,8 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 > - `FAIL (3)`: Không tìm thấy thiết bị, lỗi mở camera lúc khởi động hoặc rớt $\ge 10$ khung hình liên tiếp (`CAM_MAX_CONSECUTIVE_FAILS = 10`). Khi `FAIL`, RPi không crash mà tự thử kết nối lại mỗi `3.0s` và gửi trạng thái qua `0x11 MSG_VISION_HEALTH` để báo ngay lên Web Dashboard `http://rpi-harvester.local:5000/` & Serial ESP32.
 
 ### 4.2. Chi tiết `0x21 MSG_ESP_TELEMETRY` (`10 bytes`, struct `<BHBhhh`)
+
+Phát định kỳ `1 Hz` khi rảnh, tự nâng lên **`5 Hz` (`200 ms`)** khi cánh tay đang chạy/homing/linear, và **đẩy ngay on-change** khi nhấn `LA16-11 Start`, khi `hw_err_mask` thay đổi (phản hồi `3× KW12-3` tức thời) hoặc khi `ARM_BUSY` chuyển `1 → 0`.
 
 | Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
 |---:|---|---|---|
@@ -150,7 +152,7 @@ Mọi trường số nhiều byte sử dụng chuẩn **Little-Endian (`<`)**.
 
 ### 4.4B. Chi tiết `0x25 MSG_ARM_DONE` (`12 bytes`, struct `<BBhhhHBB`)
 
-Phát tức thời từ ESP32 → RPi mỗi khi kết thúc (hoặc bị ngắt) một lệnh cánh tay/kẹp (`0x40`, `0x41`, `0x43`, `0x44`). Với `CMD_ARM_HOME(HOME_ALL_AND_FOLD)` chỉ phát sau khi hoàn tất cả pha `HomingStage::FOLDING` về `SAFE_FOLD (-90°, 100°, -40°)`.
+Phát tức thời từ ESP32 → RPi mỗi khi kết thúc (hoặc bị ngắt) một lệnh cánh tay/kẹp (`0x40`, `0x41`, `0x43`, `0x44`). Với `CMD_ARM_HOME(HOME_ALL_AND_FOLD)` chỉ phát sau khi hoàn tất cả pha `HomingStage::FOLDING` về `SAFE_FOLD (-85°, 100°, -40°)`.
 
 | Offset | Tên trường | Kiểu | Đơn vị / Giá trị |
 |---:|---|---|---|
@@ -173,10 +175,10 @@ Phát tức thời từ ESP32 → RPi mỗi khi kết thúc (hoặc bị ngắt)
 | `0x40 CMD_ARM_MOVE` | `<hhhH` | **`8B`** | `base_deg_x10`, `sh_deg_x10`, `el_deg_x10` (`3× int16`), `speed_pct` (`uint16`) |
 | `0x41 CMD_GRIPPER` | `<BB` | **`2B`** | `action` (`0=OPEN`, `1=CLOSE`, `2=CLOSE_AND_LIFT_25MM`, `3=GRIP_CLOSE_SOFT_RELAX` — Servo Ramp `3°/20ms` → giữ nén `250ms` → nhả `5°` → cắt PWM `duty=0` coast sau `10s`; bật bảo vệ `10s coast` cho cả `1/2/3`), `angle_deg` (`0..180`, `0`=dùng mặc định) |
 | `0x43 CMD_ARM_HOME` | `<B` | **`1B`** | `action` (`0=HOME_ALL_AND_FOLD`, `1=HOME_BASE_ONLY`, `2=HOME_SHLD_ONLY`, `3=HOME_ELBW_ONLY`, `4=FOLD_ONLY`) |
-| `0x44 CMD_ARM_LINEAR` | `<hhHBB` | **`8B`** | `delta_r_mm_x10` (`int16`), `delta_z_mm_x10` (`int16`), `speed_mm_s` (`uint16`, `20..250`, `0→80`), `step_mm` (`uint8`, `2..20`, `0→4`), `flags` (`uint8`, `0=STRICT_PRECHECK`). Khóa cứng `Base`, tối đa `32` waypoint tĩnh, Pre-Check nguyên tử toàn bộ `R_w >= 15 mm`, `36 <= d_w <= 609.15 mm`, chống đảo nhánh & nhảy góc `> 12°/đoạn`. |
+| `0x44 CMD_ARM_LINEAR` | `<hhHBB` | **`8B`** | `delta_r_mm_x10` (`int16`), `delta_z_mm_x10` (`int16`), `speed_mm_s` (`uint16`, `20..250`, `0→80`), `step_mm` (`uint8`, `2..20`, `0→4`), `flags` (`uint8`, `0=STRICT_PRECHECK`). Khóa cứng `Base`, tối đa `32` waypoint tĩnh, Pre-Check nguyên tử toàn bộ `R_w >= 15 mm`, `301.0 <= d_w <= 837.0 mm`, chống đảo nhánh & nhảy góc `> 12°/đoạn`. |
 
 ---
 
 ## 5. Hiển thị Trạng thái Hệ thống trên Web Dashboard (`http://rpi-harvester.local:5000/`)
 
-Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `ArUco` trái (`ID 10–99`), `tree_aruco_id` (cây `ArUco 75×75 mm`, `ID 1–6`), cấu hình động ArUco (`GET`/`POST /api/aruco/config`, khóa `HTTP 403` khi `match_active == 1`), **cấu hình độ cao/góc đặt camera & kiểm thử quét trái 3D** (`GET`/`POST /api/camera/pose`, `GET /api/scan/latest`, `POST /api/scan/trigger`, khóa `HTTP 403` khi `match_active == 1`), mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors`, `/api/aruco`, `/api/tree`, `/api/aruco/config`, `/api/camera/pose`, `/api/scan/latest`, `/api/system/network`) và Serial debug của ESP32-S3.
+Toàn bộ trạng thái sức khỏe 2 camera (`INIT / OK / UNSTABLE / FAIL`), FPS, số `ArUco` trái (`ID 10–99`), `tree_aruco_id` (cây `ArUco 75×75 mm`, `ID 1–6`), cấu hình động ArUco (`GET`/`POST /api/aruco/config`, khóa `HTTP 403` khi `match_active == 1`), **cấu hình độ cao/góc đặt camera, tư thế chờ quét Camera 1 & kiểm thử quét trái 3D** (`GET`/`POST /api/camera/pose`, `GET /api/scan/latest`, `POST /api/scan/trigger`, khóa `HTTP 403` khi `match_active == 1`), **Panel Hiệu chuẩn Homing `3× KW12-3` & Jog Tay** (`POST /api/arm/home` [hỗ trợ `0..4`, tên trục và `"scan_park"`], `POST /api/arm/move` [tuyệt đối & tương đối `delta_*`, kiểm tra Soft Limit & góc khuỷu trong], `POST /api/arm/stop` [`STOP_ARM_ONLY=3`], `POST /api/arm/gripper`, khóa cứng `HTTP 403` khi `match_active == 1`), mã lỗi phần cứng `hw_err_mask`, góc ước lượng 3 khớp cánh tay, trạng thái `3× KW12-3`, mô hình `MPU6050 3D`, đồng hồ trận `230s` và **trạng thái mạng/IP/`ArduinoOTA` của ESP32-S3 + RPi 4B** (`GET /api/system/network` Read-Only) được hiển thị trực tiếp qua các thẻ trạng thái trên Web Dashboard `http://rpi-harvester.local:5000/` (`/api/status`, `/api/sensors` [bổ sung object `"arm"`], `/api/aruco`, `/api/tree`, `/api/aruco/config`, `/api/camera/pose`, `/api/scan/latest`, `/api/system/network`) và Serial debug của ESP32-S3 (bổ sung phím `U` nhả lực stepper `EN=HIGH` ở `STANDBY` để đo góc thủ công).

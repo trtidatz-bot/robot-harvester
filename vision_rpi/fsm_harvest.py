@@ -2,12 +2,12 @@
 
 Tuân thủ 100% thiết kế đã chốt qua 2 vòng phản biện liên phân hệ:
 - `STANDBY` (mở API Dashboard, cho phép Homing sẵn trong 3 phút chuẩn bị `POST /api/arm/home`).
-- `INIT_POSE`: Nếu cờ `ARM_HOMED == 1` → về `SAFE_FOLD (-90°, 100°, -40°)` rồi `CRUISE` luôn
+- `INIT_POSE`: Nếu cờ `ARM_HOMED == 1` → về `SAFE_FOLD (-85°, 100°, -40°)` rồi `CRUISE` luôn
   (tiết kiệm ~8s); nếu `ARM_HOMED == 0` → chạy `0x43 CMD_ARM_HOME(HOME_ALL_AND_FOLD)`.
 - `CRUISE`: Bám ray bằng PID, lắng nghe Cam 2 (`TREE_MARKER_TO_INDEX`) kèm debounce odometry `500 mm`.
 - `STOP_AT_TREE`: Phanh xe, hạ Cam 2 xuống `low_power_mode(True, 1.0)` (giữ `CamStatus.OK`),
   khóa Cam 1 `1920×1080` trọn pha cây (0 UVC thrashing), nhích optional `TREE_TAG_TO_STOP1_MM`.
-- `VISION_IK`: Đảm bảo tay ở `SCAN_PARK_POSE_DEG (-90°)`, chạy `scan_three_point_stereo()`
+- `VISION_IK`: Đảm bảo tay ở `SCAN_PARK_POSE_DEG (-85°)`, chạy `scan_three_point_stereo()`
   (Smart Burst + Pipelining nền) đưa `ARM_ORIGIN (+125 mm)` ngang tâm cây tại điểm dừng #3.
 - `PICK_DEPOSIT`: Duyệt mục tiêu theo thứ tự cứng (`in_workspace & detach_reachable -> DƯỚI -> TRÊN -> NGOÀI -> TRONG`),
   chặn `X <= 780 mm`, `Pre-Approach` standoff `[70, 55, 40 mm]`, mở hẹp Clamshell `60°`, tách 2 nhịp
@@ -17,7 +17,7 @@ Tuân thủ 100% thiết kế đã chốt qua 2 vòng phản biện liên phân 
   retry tối đa 1 lần khi `elapsed < 205s`.
 - Cutoff 2 tầng: `220s` soft (không bắt đầu cây/trái mới) / `230s` hard:
   - Đang kẹp trái đã đóng (`grasped_in_hand=True`) → cấp `GRACE_FINISH_PICK_S = 6.0s` hoàn tất tách & thả.
-  - Quá grace hoặc pha khác → `SAFE_ABORT_RETRACT` (`STOP_ARM_ONLY` → `OPEN` → `LINEAR(-80, 0)` fallback `-40` → `SAFE_FOLD(-90°)`).
+  - Quá grace hoặc pha khác → `SAFE_ABORT_RETRACT` (`STOP_ARM_ONLY` → `OPEN` → `LINEAR(-80, 0)` fallback `-40` → `SAFE_FOLD(-85°)`).
 - `PRE_DELIVERY_REHOME` → `DELIVER` (tham số hóa `BIN_PICK_POSES_DEG` / `TUBE_DROP_POSE_DEG`) → dừng cứng `297s`.
 
 Thiết kế hỗ trợ dependency injection (`robot_io`) để kiểm thử 100% nhánh bằng unit test offline.
@@ -79,6 +79,7 @@ from vision_config import (
     parse_tree_marker_to_index,
     rotate_frame,
     solve_arm_ik_mk2,
+    validate_arm_joint_angles,
 )
 
 
@@ -158,9 +159,18 @@ def compute_pre_approach_robot_mm(
     arm_origin_robot_mm: Sequence[float],
     standoff_mm: float,
 ) -> np.ndarray:
-    """Tính điểm `Pre-Approach` lùi hướng tâm `standoff_mm` từ tâm ngắm trái về phía trụ vai."""
+    """Tính điểm `Pre-Approach` lùi `standoff_mm` dọc đúng phương khóa Base `theta_base` (khớp D-H có `l5=100 mm`)."""
     p = np.asarray(aim_robot_mm, dtype=np.float64).reshape(3)
     o = np.asarray(arm_origin_robot_mm, dtype=np.float64).reshape(3)
+    origin_tuple = (float(o[0]), float(o[1]), float(o[2]))
+    ik = solve_arm_ik_mk2(p, arm_origin_robot_mm=origin_tuple)
+    if ik.reachable:
+        tb_rad = math.radians(ik.theta_base_deg)
+        return np.array(
+            [p[0] - math.cos(tb_rad) * float(standoff_mm), p[1] - math.sin(tb_rad) * float(standoff_mm), p[2]],
+            dtype=np.float64,
+        )
+    # Fallback theo hướng tâm khi điểm nằm ngoài miền IK
     dx = p[0] - o[0]
     dy = p[1] - o[1]
     r_xy = math.hypot(dx, dy)
@@ -226,6 +236,17 @@ class HarvestFsmController:
                 self.cfg.tree_stop_final_offset_mm = float(pose_cfg["tree_stop_final_offset_mm"])
             if "tree_marker_to_index" in pose_cfg and pose_cfg["tree_marker_to_index"] is not None:
                 self.cfg.tree_marker_to_index = parse_tree_marker_to_index(pose_cfg["tree_marker_to_index"])
+            if (
+                pose_cfg.get("scan_park_base_deg") is not None
+                and pose_cfg.get("scan_park_shld_deg") is not None
+                and pose_cfg.get("scan_park_elbw_deg") is not None
+            ):
+                sp_b = float(pose_cfg["scan_park_base_deg"])
+                sp_s = float(pose_cfg["scan_park_shld_deg"])
+                sp_e = float(pose_cfg["scan_park_elbw_deg"])
+                ok_sp, _inter, _reason = validate_arm_joint_angles(sp_b, sp_s, sp_e)
+                if ok_sp:
+                    self.cfg.scan_park_pose_deg = (sp_b, sp_s, sp_e)
 
     def set_deposit_strategy(self, fn: Callable[[], bool]) -> None:
         """Gắn hàm thả trái vào thùng tùy biến sau khi chốt CAD thùng chứa."""
@@ -333,7 +354,7 @@ class HarvestFsmController:
         return self._safe_move_to_pose(self.cfg.scan_park_pose_deg, speed_pct=70)
 
     def _safe_abort_retract(self, reason: str) -> None:
-        """Hủy khẩn riêng cánh tay: STOP_ARM_ONLY → OPEN → kéo lùi hướng tâm → gập SAFE_FOLD(-90°)."""
+        """Hủy khẩn riêng cánh tay: STOP_ARM_ONLY → OPEN → kéo lùi hướng tâm → gập SAFE_FOLD(-85°)."""
         with self._lock:
             self._last_abort_reason = reason
             self._grasped_in_hand = False

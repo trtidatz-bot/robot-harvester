@@ -14,8 +14,9 @@
 
 namespace {
 
-constexpr uint32_t IMU_ODOM_TX_PERIOD_MS   = 200UL;   // 5 Hz
-constexpr uint32_t NET_STATUS_TX_PERIOD_MS = 2000UL;  // 0.5 Hz
+constexpr uint32_t IMU_ODOM_TX_PERIOD_MS         = 200UL;   // 5 Hz
+constexpr uint32_t TELEMETRY_ACTIVE_TX_PERIOD_MS = 200UL;   // 5 Hz while arm moving/homing
+constexpr uint32_t NET_STATUS_TX_PERIOD_MS       = 2000UL;  // 0.5 Hz
 
 UartFrameParser     g_uartParser;
 VisionHealthPayload g_latestVision{};
@@ -28,6 +29,7 @@ uint32_t g_lastImuOdomTxMs   = 0;
 uint32_t g_lastNetStatusTxMs = 0;
 uint8_t  g_txSeq             = 0;
 bool     g_prevArmBusy       = false;
+uint8_t  g_prevHwErrMask     = 0U;
 
 int16_t clampInt16(long v) {
   if (v > 32767L) return 32767;
@@ -502,6 +504,15 @@ void pollDebugSerial() {
           Serial.println(F("[BENCH] Arm KW12-3 Homing + Fold started"));
         }
         break;
+      case 'u':
+      case 'U':
+        if (!safetyIsMatchActive()) {
+          armReleaseSteppers();
+          Serial.println(F("[BENCH] Steppers released (EN=HIGH) for manual angle measurement"));
+        } else {
+          Serial.println(F("[BENCH] Denied: match is active"));
+        }
+        break;
       case 'f':
       case 'F':
         if (!safetyIsEstopLatched()) {
@@ -530,9 +541,11 @@ void pollDebugSerial() {
         const ImuData         imu   = imuMpu6050GetData();
         const DriveTelemetry  drive = driveGetTelemetry();
         const ArmSensorState& sens  = sensorsArmGetState();
+        float armB = 0.0f, armS = 0.0f, armE = 0.0f;
+        armGetCurrentAnglesDeg(&armB, &armS, &armE);
         Serial.printf(
             "[STATUS] match=%u(%us) estop=%u imu_ok=%u R/P/Y=(%.1f,%.1f,%.1f) gz=%.1f curve=%u "
-            "velL/R=(%d,%d) distL/R=(%ld,%ld) pwm=%u%% lim=0x%X homed=%u\n",
+            "velL/R=(%d,%d) distL/R=(%ld,%ld) pwm=%u%% lim=0x%X homed=%u arm=(%.1f,%.1f,%.1f)\n",
             static_cast<unsigned>(safetyIsMatchActive()),
             static_cast<unsigned>(safetyMatchElapsedSec()),
             static_cast<unsigned>(safetyIsEstopLatched()),
@@ -548,7 +561,10 @@ void pollDebugSerial() {
             static_cast<long>(drive.right_dist_mm),
             static_cast<unsigned>(drive.pwm_pct),
             static_cast<unsigned>(sens.limit_mask),
-            static_cast<unsigned>(armIsHomed()));
+            static_cast<unsigned>(armIsHomed()),
+            armB,
+            armS,
+            armE);
         break;
       }
       default:
@@ -597,7 +613,7 @@ void setup() {
   // 5. Non-blocking multi-Wi-Fi/Hotspot + SoftAP rescue + ArduinoOTA (locked during match).
   otaManagerInit(onOtaStart);
 
-  Serial.println(F("Robot Harvester ESP32-S3 Ready (commands: P=print, W=wifi/ota, R=standby, E=estop, C=clear, H=home, F/B/X=drive)"));
+  Serial.println(F("Robot Harvester ESP32-S3 Ready (commands: P=print, W=wifi/ota, R=standby, E=estop, C=clear, H=home, U=release arm, F/B/X=drive)"));
 }
 
 void loop() {
@@ -643,8 +659,12 @@ void loop() {
     sendImuOdom();
   }
 
-  // 1 Hz ESP Telemetry packet (0x21), or immediately on Start press
-  if (matchJustStarted || (nowMs - g_lastTelemetryTxMs >= UART_HEARTBEAT_PERIOD_MS)) {
+  // 1 Hz ESP Telemetry packet (0x21), or 5 Hz while arm moving/homing, plus on-change for Start/hwErr/armIdle
+  const bool armMotionActive = armIsMoving() || armIsHoming() || armIsLinearActive();
+  const bool hwErrChanged    = (hwErrMask != g_prevHwErrMask);
+  g_prevHwErrMask = hwErrMask;
+  const uint32_t telemPeriodMs = armMotionActive ? TELEMETRY_ACTIVE_TX_PERIOD_MS : UART_HEARTBEAT_PERIOD_MS;
+  if (matchJustStarted || hwErrChanged || armJustIdle || (nowMs - g_lastTelemetryTxMs >= telemPeriodMs)) {
     g_lastTelemetryTxMs = nowMs;
     sendTelemetry();
   }

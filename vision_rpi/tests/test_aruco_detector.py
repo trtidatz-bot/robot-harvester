@@ -38,9 +38,9 @@ class TestVisionConfig(unittest.TestCase):
             check_arm_workspace,
         )
 
-        p_robot, p_arm = cam_point_to_robot_and_arm((0.0, 0.0, 500.0))
+        p_robot, p_arm = cam_point_to_robot_and_arm((0.0, 500.0, 500.0))
         expected_robot = np.array(
-            [CAM_POS_ROBOT_MM[0] + 500.0, CAM_POS_ROBOT_MM[1], CAM_POS_ROBOT_MM[2]]
+            [CAM_POS_ROBOT_MM[0] + 500.0, CAM_POS_ROBOT_MM[1], CAM_POS_ROBOT_MM[2] - 500.0]
         )
         np.testing.assert_allclose(p_robot, expected_robot, atol=1e-6)
         np.testing.assert_allclose(p_arm, expected_robot - np.asarray(ARM_ORIGIN_ROBOT_MM), atol=1e-6)
@@ -49,19 +49,22 @@ class TestVisionConfig(unittest.TestCase):
         self.assertAlmostEqual(r_xy, float(np.hypot(p_arm[0], p_arm[1])), places=5)
 
     def test_workspace_rejects_backside_sphere_and_z_lift(self) -> None:
-        from vision_config import check_arm_workspace, solve_arm_ik_mk2
+        from vision_config import check_arm_workspace, solve_arm_fk_mk2, solve_arm_ik_mk2
 
         self.assertFalse(check_arm_workspace((-200.0, 125.0, 600.0))[0])
-        self.assertFalse(check_arm_workspace((900.0, 125.0, 600.0))[0])
-        self.assertFalse(check_arm_workspace((600.0, 125.0, 1150.0))[0])
-        edge_pt = (450.0, 125.0, 1165.0)
+        self.assertFalse(check_arm_workspace((1050.0, 125.0, 600.0))[0])
+        self.assertFalse(check_arm_workspace((700.0, 125.0, 1150.0))[0])
+        edge_pt = (650.0, 125.0, 895.0)
         self.assertTrue(check_arm_workspace(edge_pt, check_z_lift=False)[0])
         self.assertFalse(check_arm_workspace(edge_pt, check_z_lift=True)[0])
-        self.assertTrue(check_arm_workspace((390.0, 125.0, 1150.0), check_z_lift=True)[0])
-        self.assertTrue(check_arm_workspace((390.0, 125.0, 500.0), check_z_lift=True)[0])
-        ik = solve_arm_ik_mk2((390.0, 125.0, 725.0))
-        self.assertTrue(ik.reachable)
-        self.assertEqual(ik.reason, "OK")
+        self.assertTrue(check_arm_workspace((550.0, 125.0, 700.0), check_z_lift=True)[0])
+        self.assertTrue(check_arm_workspace((550.0, 125.0, 500.0), check_z_lift=True)[0])
+        for target in ((550.0, 125.0, 700.0), (450.0, 125.0, 500.0), (650.0, 200.0, 680.0)):
+            ik = solve_arm_ik_mk2(target)
+            self.assertTrue(ik.reachable, f"Failed for {target}: {ik}")
+            self.assertEqual(ik.reason, "OK")
+            p_rec = solve_arm_fk_mk2(ik.theta_base_deg, ik.theta_shoulder_deg, ik.theta_forearm_deg)
+            np.testing.assert_allclose(p_rec, np.asarray(target), atol=1e-9)
 
     def test_calibration_rotate_roundtrip_and_save_load(self) -> None:
         from vision_config import (
@@ -185,11 +188,19 @@ class TestArucoDetector(unittest.TestCase):
 
     def test_detect_and_solve_pnp_multiple_aruco_dicts(self) -> None:
         from aruco_detector import ArucoDetector
+        from vision_config import build_cam_to_robot_matrix
 
         gt_tvec = (25.0, -35.0, 500.0)
+        t_cam_test = build_cam_to_robot_matrix((0.0, 155.0, 700.0))
         for dict_name in ("DICT_4X4_100", "DICT_5X5_100", "DICT_6X6_100"):
             frame, calib = self._render_synthetic_marker(dict_name, 12, 15.0, gt_tvec, (0.08, -0.12, 0.05))
-            det_obj = ArucoDetector(dict_name=dict_name, marker_size_mm=15.0, calibration=calib, aruco_to_fruit_offset_cam_mm=(0.0, 15.0, 0.0))
+            det_obj = ArucoDetector(
+                dict_name=dict_name,
+                marker_size_mm=15.0,
+                calibration=calib,
+                t_cam_to_robot=t_cam_test,
+                aruco_to_fruit_offset_cam_mm=(0.0, 15.0, 0.0),
+            )
             dets = det_obj.detect(frame)
             self.assertEqual(len(dets), 1, msg=f"Thất bại với {dict_name}")
             self.assertEqual(dets[0].marker_id, 12)

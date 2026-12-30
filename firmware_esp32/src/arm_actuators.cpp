@@ -47,8 +47,8 @@ constexpr float    LIN_MAX_SPEED_MM_S      = 250.0f;
 constexpr float    LIN_DEFAULT_STEP_MM     = 4.0f;
 constexpr float    LIN_MIN_STEP_MM         = 2.0f;
 constexpr float    LIN_MAX_STEP_MM         = 20.0f;
-constexpr float    LIN_RW_MIN_SAFE_MM      = 15.0f;   // R_tip = R_w + 105 >= 120 mm
-constexpr float    LIN_DW_MIN_SAFE_MM      = 36.0f;   // |L1 - L2| + 1 mm
+constexpr float    LIN_RW_MIN_SAFE_MM      = 15.0f;
+constexpr float    LIN_DW_MIN_SAFE_MM      = ARM_DW_MIN_MM;  // |600 - 300| + 1 = 301 mm
 constexpr float    LIN_MAX_JOINT_JUMP_DEG  = 12.0f;   // Anti-singularity jump guard
 constexpr float    LIN_BRANCH_EPS          = 0.05f;
 constexpr float    LIN_MIN_VEL_SPS         = 160.0f;
@@ -71,6 +71,7 @@ constexpr uint8_t  DONE_QUEUE_CAP = 8U;
 struct StepAxis {
   uint8_t  stepPin;
   uint8_t  dirPin;
+  bool     dirInvert;
   float    stepsPerDeg;
   float    maxVelCap;
   float    softMinDeg;
@@ -86,9 +87,9 @@ struct StepAxis {
 };
 
 StepAxis s_axes[ARM_JOINT_COUNT] = {
-    {PIN_BASE_STEP, PIN_BASE_DIR, BASE_STEPS_PER_DEG, BASE_MAX_VEL_SPS, BASE_SOFT_MIN_DEG, BASE_SOFT_MAX_DEG, 0, 0, 0.0f, 1600.0f, 6400.0f, 0, 0, 1},
-    {PIN_SHLD_STEP, PIN_SHLD_DIR, SHLD_STEPS_PER_DEG, SHLD_MAX_VEL_SPS, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 1},
-    {PIN_ELBW_STEP, PIN_ELBW_DIR, ELBW_STEPS_PER_DEG, ELBW_MAX_VEL_SPS, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 1},
+    {PIN_BASE_STEP, PIN_BASE_DIR, BASE_DIR_INVERT, BASE_STEPS_PER_DEG, BASE_MAX_VEL_SPS, BASE_SOFT_MIN_DEG, BASE_SOFT_MAX_DEG, 0, 0, 0.0f, 1600.0f, 6400.0f, 0, 0, 1},
+    {PIN_SHLD_STEP, PIN_SHLD_DIR, SHLD_DIR_INVERT, SHLD_STEPS_PER_DEG, SHLD_MAX_VEL_SPS, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 1},
+    {PIN_ELBW_STEP, PIN_ELBW_DIR, ELBW_DIR_INVERT, ELBW_STEPS_PER_DEG, ELBW_MAX_VEL_SPS, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 1},
 };
 
 bool s_stepEnabled = false;
@@ -261,12 +262,13 @@ void stopAxisImmediate(uint8_t idx) {
 
 void stepAxisOnePulse(uint8_t idx, int8_t dirSign) {
   StepAxis& ax = s_axes[idx];
+  const bool dirHigh = (dirSign > 0) != ax.dirInvert;
   if (dirSign != ax.lastDir) {
     ax.lastDir = dirSign;
-    digitalWrite(ax.dirPin, (dirSign > 0) ? HIGH : LOW);
+    digitalWrite(ax.dirPin, dirHigh ? HIGH : LOW);
     delayMicroseconds(1);  // DRV8825 DIR setup >= 650 ns
   } else {
-    digitalWrite(ax.dirPin, (dirSign > 0) ? HIGH : LOW);
+    digitalWrite(ax.dirPin, dirHigh ? HIGH : LOW);
   }
   digitalWrite(ax.stepPin, HIGH);
   delayMicroseconds(2);    // DRV8825 t_WH(STEP) >= 1.9 us
@@ -1067,6 +1069,10 @@ void armEmergencyStop() {
     s_gripLiftAfterHold = false;
     pushDoneEvent(s_gripCmdSeq, s_gripCmdType, s_gripCmdStartMs, ARM_DONE_ABORTED);
   }
+}
+
+void armReleaseSteppers() {
+  armEmergencyStop();
 }
 
 void armClearHomeError() {

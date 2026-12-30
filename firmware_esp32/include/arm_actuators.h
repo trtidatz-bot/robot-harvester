@@ -5,20 +5,23 @@
 #include "sensors_arm.h"
 
 // ============================================================================
-// EEZYbotARM MK2 Soft Limit v2 & Safe Fold Angles (degrees)
-// Parameterizable here for field calibration with H=900/1200 mm trees.
+// EEZYbotARM MK2 D-H Geometry (30/12/2026), Soft Limit & Safe Fold Angles
+// SSOT: vision_rpi/vision_config.py & docs/vision_aruco_specs.md
 // ============================================================================
-// EEZYbotARM MK2 v2 geometry (SSOT: vision_rpi/vision_config.py & simulate_arm_inventor_v2.py)
-constexpr float ARM_L1_MM          = 310.0f;
-constexpr float ARM_L2_MM          = 345.0f;
-constexpr float ARM_L_GRIP_MM      = 105.0f;
-constexpr float ARM_RW_MAX_MM      = 609.15f;
-constexpr float ARM_RW_MIN_MM      = 120.0f;
+constexpr float ARM_DH_L1_MM       =  70.0f;  // D-H l1 offset along X
+constexpr float ARM_DH_L2_MM       =  85.0f;  // D-H l2 height (Base theta1 -> Shoulder theta2)
+constexpr float ARM_L1_MM          = 600.0f;  // D-H l3 upper arm
+constexpr float ARM_L2_MM          = 300.0f;  // D-H l4 forearm
+constexpr float ARM_DH_L5_MM       = 100.0f;  // D-H l5 lateral offset
+constexpr float ARM_L_GRIP_MM      =   0.0f;  // Merged into D-H (l1, l5)
+constexpr float ARM_RW_MAX_MM      = 837.0f;  // 0.93 * (600 + 300)
+constexpr float ARM_DW_MIN_MM      = 301.0f;  // |600 - 300| + 1
+constexpr float ARM_RW_MIN_MM      = 105.0f;  // > l5 = 100 mm
 constexpr float ARM_LIFT_Z_MM      =  25.0f;
 
-// Soft Limit v2 (including elbow interior angle to prevent Link1-Link2 self-collision)
-constexpr float BASE_SOFT_MIN_DEG      = -185.0f;
-constexpr float BASE_SOFT_MAX_DEG      =  185.0f;
+// Soft Limit (Base KW12-3 home is -90 deg outward; +90 deg CCW -> 0 deg into tree +X).
+constexpr float BASE_SOFT_MIN_DEG      =  -92.0f;
+constexpr float BASE_SOFT_MAX_DEG      =  200.0f;
 constexpr float SHLD_SOFT_MIN_DEG      =  -36.0f;
 constexpr float SHLD_SOFT_MAX_DEG      =  140.0f;
 constexpr float ELBW_SOFT_MIN_DEG      = -115.0f;
@@ -26,9 +29,9 @@ constexpr float ELBW_SOFT_MAX_DEG      =   70.0f;
 constexpr float ELBW_INTERIOR_MIN_DEG  =   28.0f;
 constexpr float ELBW_INTERIOR_MAX_DEG  =  155.0f;
 
-// Safe fold pose: Base = -90 deg keeps arm stowed along -Y away from C930c FOV and tree (+X).
+// Safe fold pose: Base = -85 deg backs +5 deg CCW off KW12-3 (-90 deg) to release switch while stowed outward.
 // el_inter(100, -40) = 40 deg, well inside [28, 155] deg.
-constexpr float SAFE_FOLD_BASE_DEG      = -90.0f;
+constexpr float SAFE_FOLD_BASE_DEG      = -85.0f;
 constexpr float SAFE_FOLD_SHLD_DEG      = 100.0f;
 constexpr float SAFE_FOLD_ELBW_DEG      = -40.0f;
 
@@ -90,6 +93,9 @@ void armStopHold();
 
 // Emergency stop: immediately pull PIN_STEP_EN HIGH and halt step/lift/linear/homing queues.
 void armEmergencyStop();
+
+// Release stepper holding torque (PIN_STEP_EN HIGH) for manual STANDBY measurement without latching E-Stop.
+void armReleaseSteppers();
 
 // Clear arm homing timeout error flag (after E-Stop reset).
 void armClearHomeError();

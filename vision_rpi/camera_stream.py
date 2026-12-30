@@ -15,6 +15,7 @@ import glob
 import http.server
 import io
 import json
+import math
 import os
 import shutil
 import signal
@@ -41,11 +42,16 @@ from uart_health import (
     MAX_SAFE_PWM_PCT,
     CamStatus,
     FsmState,
+    HwErrMask,
     UartHealthReporter,
     VisionFlags,
     VisionHealthPayload,
 )
 from vision_config import (
+    ARM_ELBOW_INTERIOR_LIM,
+    ARM_THETA_BASE_LIM,
+    ARM_THETA_FA_LIM,
+    ARM_THETA_SH_LIM,
     CAM_MAIN_MIN_STABLE_FPS,
     CAM_MAX_CONSECUTIVE_FAILS,
     CAM_PORTRAIT_ROTATION,
@@ -57,7 +63,11 @@ from vision_config import (
     FIXED_EXPOSURE_VALUE,
     FIXED_FOCUS_VALUE,
     FRUIT_PREVIEW_DOWNSCALE,
+    HOME_BASE_DEG,
     PREVIEW_RESOLUTION,
+    SAFE_FOLD_BASE_DEG,
+    SAFE_FOLD_ELBW_DEG,
+    SAFE_FOLD_SHLD_DEG,
     STILL_RESOLUTION,
     STILL_STABILIZE_FRAMES,
     SUPPORTED_ARUCO_DICTS,
@@ -69,6 +79,7 @@ from vision_config import (
     UART_HEALTH_INTERVAL_S,
     VALID_ROTATIONS,
     VISION_DIR,
+    compute_elbow_interior_deg,
     default_aruco_config,
     default_camera_pose_config,
     load_aruco_config,
@@ -76,6 +87,7 @@ from vision_config import (
     rotate_frame,
     save_aruco_config,
     save_camera_pose_config,
+    validate_arm_joint_angles,
     validate_aruco_config,
     validate_camera_pose_config,
 )
@@ -1467,6 +1479,7 @@ def _default_status_payload(
 def _build_sensors_payload(
     uart_reporter: UartHealthReporter,
     state_provider: Optional[Callable[[], dict[str, Any]]] = None,
+    camera_pose_controller: Optional[CameraPoseConfigController] = None,
 ) -> dict[str, Any]:
     uart_info = uart_reporter.get_status()
     ext_status = state_provider() if state_provider is not None else None
@@ -1482,11 +1495,59 @@ def _build_sensors_payload(
     esp_d, imu_d = esp or {}, imu or {}
     ext_saf = (ext_status or {}).get("safety") or {}
     match_active = bool(esp_d.get("match_active", 0)) or bool(ext_saf.get("match_active", False))
+    pose_cfg = (
+        camera_pose_controller.get_config()
+        if camera_pose_controller is not None
+        else default_camera_pose_config()
+    )
+    if esp is not None:
+        base_deg = round(float(esp_d.get("arm_base_deg_x10", 0)) / 10.0, 1)
+        sh_deg = round(float(esp_d.get("arm_sh_deg_x10", 0)) / 10.0, 1)
+        el_deg = round(float(esp_d.get("arm_el_deg_x10", 0)) / 10.0, 1)
+        elbow_interior_deg: Optional[float] = round(compute_elbow_interior_deg(sh_deg, el_deg), 1)
+    else:
+        base_deg = None
+        sh_deg = None
+        el_deg = None
+        elbow_interior_deg = None
+    hw_mask = int(esp_d.get("hw_err_mask", 0))
     return {
         "imu_odom": imu,
         "esp_telemetry": esp,
         "esp_net": uart_info.get("esp_net") or ext_uart.get("esp_net"),
         "drive_config": drive_cfg,
+        "arm": {
+            "connected": bool(uart_info.get("esp32_connected", False)),
+            "base_deg": base_deg,
+            "sh_deg": sh_deg,
+            "el_deg": el_deg,
+            "elbow_interior_deg": elbow_interior_deg,
+            "arm_busy": bool(imu_d.get("arm_busy", False)),
+            "arm_homed": bool(imu_d.get("arm_homed", False)),
+            "hw_err_mask": hw_mask,
+            "limit_base": bool(hw_mask & int(HwErrMask.LIMIT_BASE)),
+            "limit_shld": bool(hw_mask & int(HwErrMask.LIMIT_SHLD)),
+            "limit_elbw": bool(hw_mask & int(HwErrMask.LIMIT_ELBW)),
+            "home_timeout": bool(hw_mask & int(HwErrMask.HOME_TIMEOUT)),
+            "i2c_err": bool(hw_mask & int(HwErrMask.I2C_BUS)),
+            "latest_arm_done": uart_info.get("latest_arm_done"),
+            "soft_limits": {
+                "base": list(ARM_THETA_BASE_LIM),
+                "sh": list(ARM_THETA_SH_LIM),
+                "el": list(ARM_THETA_FA_LIM),
+                "elbow_interior": list(ARM_ELBOW_INTERIOR_LIM),
+            },
+            "home_ref_deg": {
+                "base": float(HOME_BASE_DEG),
+                "sh": 135.0,
+                "el": -110.0,
+            },
+            "scan_park_pose_deg": [
+                float(pose_cfg.get("scan_park_base_deg", SAFE_FOLD_BASE_DEG)),
+                float(pose_cfg.get("scan_park_shld_deg", SAFE_FOLD_SHLD_DEG)),
+                float(pose_cfg.get("scan_park_elbw_deg", SAFE_FOLD_ELBW_DEG)),
+            ],
+        },
         "safety": {
             "estop_latched": bool(imu_d.get("estop_latched", False)) or bool(ext_saf.get("estop_latched", False)),
             "match_active": match_active,
@@ -1694,7 +1755,15 @@ def _make_handler(
 
     class StreamRequestHandler(http.server.BaseHTTPRequestHandler):
         def _get_sensors(self) -> dict[str, Any]:
-            return sensors_provider() if sensors_provider is not None else _build_sensors_payload(active_uart, state_provider=state_provider)
+            return (
+                sensors_provider()
+                if sensors_provider is not None
+                else _build_sensors_payload(
+                    active_uart,
+                    state_provider=state_provider,
+                    camera_pose_controller=active_pose_cfg,
+                )
+            )
 
         def _is_match_locked(self) -> bool:
             return bool((self._get_sensors().get("safety") or {}).get("match_active", False))
@@ -1830,6 +1899,9 @@ def _make_handler(
                 "/api/scan/trigger",
                 "/api/yolo/live",
                 "/api/arm/home",
+                "/api/arm/move",
+                "/api/arm/stop",
+                "/api/arm/gripper",
                 "/api/dataset/capture",
                 "/api/system/git-sync",
             ):
@@ -1865,6 +1937,12 @@ def _make_handler(
                     self._serve_json(200, status)
             elif path == "/api/arm/home":
                 self._handle_arm_home(body)
+            elif path == "/api/arm/move":
+                self._handle_arm_move(body)
+            elif path == "/api/arm/stop":
+                self._handle_arm_stop(body)
+            elif path == "/api/arm/gripper":
+                self._handle_arm_gripper(body)
             elif path == "/api/dataset/capture":
                 self._handle_dataset_capture(body)
             elif path == "/api/drive/config":
@@ -1880,18 +1958,217 @@ def _make_handler(
                 status_code = int(res.get("http_status", 200 if res.get("ok") else 500))
                 self._serve_json(status_code, {k: v for k, v in res.items() if k != "http_status"})
 
+        @staticmethod
+        def _json_safe_arm_res(res: dict[str, Any]) -> dict[str, Any]:
+            clean = dict(res)
+            if "arm_done" in clean and clean["arm_done"] is not None and not isinstance(clean["arm_done"], dict):
+                clean["arm_done"] = clean.get("arm_done_dict") or asdict(clean["arm_done"])
+            return clean
+
         def _handle_arm_home(self, body: dict[str, Any]) -> None:
             from uart_health import ArmHomeAction
 
-            action = int(body.get("action", int(ArmHomeAction.HOME_ALL_AND_FOLD)))
-            if action < 0 or action > int(ArmHomeAction.FOLD_ONLY):
-                self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {action}"})
+            raw_action = body.get("action", int(ArmHomeAction.HOME_ALL_AND_FOLD))
+            name_map = {
+                "all_fold": int(ArmHomeAction.HOME_ALL_AND_FOLD),
+                "base": int(ArmHomeAction.HOME_BASE_ONLY),
+                "shld": int(ArmHomeAction.HOME_SHLD_ONLY),
+                "elbw": int(ArmHomeAction.HOME_ELBW_ONLY),
+                "fold": int(ArmHomeAction.FOLD_ONLY),
+            }
+            is_scan_park = False
+            action = -1
+            if isinstance(raw_action, str):
+                key = raw_action.strip().lower()
+                if key == "scan_park":
+                    is_scan_park = True
+                elif key in name_map:
+                    action = name_map[key]
+                else:
+                    try:
+                        action = int(key)
+                    except ValueError:
+                        self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {raw_action}"})
+                        return
+            elif isinstance(raw_action, bool):
+                self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {raw_action}"})
                 return
+            else:
+                try:
+                    action = int(raw_action)
+                except (TypeError, ValueError):
+                    self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {raw_action}"})
+                    return
+
             uart_status = active_uart.get_status()
             if not uart_status.get("esp32_connected"):
                 self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để Homing."})
                 return
-            res = active_uart.send_cmd_arm_home(action=action)
+
+            if is_scan_park:
+                pose = active_pose_cfg.get_config()
+                b = float(pose.get("scan_park_base_deg", SAFE_FOLD_BASE_DEG))
+                s = float(pose.get("scan_park_shld_deg", SAFE_FOLD_SHLD_DEG))
+                e = float(pose.get("scan_park_elbw_deg", SAFE_FOLD_ELBW_DEG))
+                ok_lim, el_inter, reason = validate_arm_joint_angles(b, s, e)
+                if not ok_lim:
+                    self._serve_json(400, {"ok": False, "error": reason, "elbow_interior_deg": el_inter})
+                    return
+                try:
+                    speed_pct = int(round(float(body.get("speed_pct", 45))))
+                except (TypeError, ValueError):
+                    self._serve_json(400, {"ok": False, "error": "speed_pct phải là số trong [10, 100]."})
+                    return
+                if not (10 <= speed_pct <= 100):
+                    self._serve_json(400, {"ok": False, "error": "speed_pct phải nằm trong [10, 100]."})
+                    return
+                res = self._json_safe_arm_res(active_uart.send_cmd_arm_move(b, s, e, speed_pct=speed_pct, timeout_s=15.0))
+                res["action"] = "scan_park"
+                res["target_deg"] = [round(b, 1), round(s, 1), round(e, 1)]
+                res["elbow_interior_deg"] = el_inter
+                self._serve_json(200 if res.get("ok") else 500, res)
+                return
+
+            if action < 0 or action > int(ArmHomeAction.FOLD_ONLY):
+                self._serve_json(400, {"ok": False, "error": f"action Homing không hợp lệ: {action}"})
+                return
+            res = self._json_safe_arm_res(active_uart.send_cmd_arm_home(action=action))
+            self._serve_json(200 if res.get("ok") else 500, res)
+
+        def _handle_arm_move(self, body: dict[str, Any]) -> None:
+            uart_status = active_uart.get_status()
+            if not uart_status.get("esp32_connected"):
+                self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để điều khiển cánh tay."})
+                return
+
+            esp_telem = uart_status.get("esp_telemetry")
+            cur_angles: Optional[tuple[float, float, float]] = None
+            if isinstance(esp_telem, dict):
+                cur_angles = (
+                    float(esp_telem.get("arm_base_deg_x10", 0)) / 10.0,
+                    float(esp_telem.get("arm_sh_deg_x10", 0)) / 10.0,
+                    float(esp_telem.get("arm_el_deg_x10", 0)) / 10.0,
+                )
+
+            has_delta = any(k in body and body[k] is not None for k in ("delta_base_deg", "delta_sh_deg", "delta_el_deg"))
+            try:
+                if has_delta:
+                    if cur_angles is None:
+                        self._serve_json(503, {"ok": False, "error": "Chưa nhận được góc hiện tại từ ESP32-S3 (0x21)."})
+                        return
+                    db = float(body.get("delta_base_deg", 0.0) or 0.0)
+                    ds = float(body.get("delta_sh_deg", 0.0) or 0.0)
+                    de = float(body.get("delta_el_deg", 0.0) or 0.0)
+                    base_deg = cur_angles[0] + db
+                    sh_deg = cur_angles[1] + ds
+                    el_deg = cur_angles[2] + de
+                else:
+                    raw_b = body.get("base_deg")
+                    raw_s = body.get("sh_deg")
+                    raw_e = body.get("el_deg")
+                    if raw_b is None:
+                        if cur_angles is None:
+                            self._serve_json(400, {"ok": False, "error": "Thiếu base_deg."})
+                            return
+                        raw_b = cur_angles[0]
+                    if raw_s is None:
+                        if cur_angles is None:
+                            self._serve_json(400, {"ok": False, "error": "Thiếu sh_deg."})
+                            return
+                        raw_s = cur_angles[1]
+                    if raw_e is None:
+                        if cur_angles is None:
+                            self._serve_json(400, {"ok": False, "error": "Thiếu el_deg."})
+                            return
+                        raw_e = cur_angles[2]
+                    base_deg = float(raw_b)
+                    sh_deg = float(raw_s)
+                    el_deg = float(raw_e)
+
+                if not (math.isfinite(base_deg) and math.isfinite(sh_deg) and math.isfinite(el_deg)):
+                    self._serve_json(400, {"ok": False, "error": "Góc khớp phải là số hữu hạn."})
+                    return
+
+                raw_speed = body.get("speed_pct", 35)
+                if isinstance(raw_speed, bool):
+                    raise ValueError("invalid speed_pct")
+                speed_pct_f = float(raw_speed)
+                if not math.isfinite(speed_pct_f):
+                    raise ValueError("invalid speed_pct")
+                speed_pct = int(round(speed_pct_f))
+            except (TypeError, ValueError):
+                self._serve_json(400, {"ok": False, "error": "Tham số góc hoặc speed_pct không hợp lệ."})
+                return
+
+            if not (10 <= speed_pct <= 100):
+                self._serve_json(400, {"ok": False, "error": "speed_pct phải nằm trong [10, 100]."})
+                return
+
+            ok_lim, el_inter, reason = validate_arm_joint_angles(base_deg, sh_deg, el_deg)
+            if not ok_lim:
+                self._serve_json(
+                    400,
+                    {
+                        "ok": False,
+                        "error": reason,
+                        "elbow_interior_deg": el_inter,
+                        "target_deg": [round(base_deg, 1), round(sh_deg, 1), round(el_deg, 1)],
+                    },
+                )
+                return
+
+            res = self._json_safe_arm_res(active_uart.send_cmd_arm_move(base_deg, sh_deg, el_deg, speed_pct=speed_pct, timeout_s=15.0))
+            res["target_deg"] = [round(base_deg, 1), round(sh_deg, 1), round(el_deg, 1)]
+            res["elbow_interior_deg"] = el_inter
+            self._serve_json(200 if res.get("ok") else 500, res)
+
+        def _handle_arm_stop(self, _body: dict[str, Any]) -> None:
+            uart_status = active_uart.get_status()
+            if not uart_status.get("esp32_connected"):
+                self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để dừng phanh tay."})
+                return
+            res = active_uart.send_stop_arm_only()
+            self._serve_json(200 if res.get("ok") else 500, res)
+
+        def _handle_arm_gripper(self, body: dict[str, Any]) -> None:
+            from uart_health import GripperAction
+
+            uart_status = active_uart.get_status()
+            if not uart_status.get("esp32_connected"):
+                self._serve_json(503, {"ok": False, "error": "Chưa nối UART1 ESP32-S3 để điều khiển kẹp MG996R."})
+                return
+
+            raw_action = body.get("action", int(GripperAction.OPEN))
+            grip_map = {
+                "open": int(GripperAction.OPEN),
+                "close": int(GripperAction.CLOSE),
+                "close_lift": int(GripperAction.CLOSE_AND_LIFT_25MM),
+                "soft_relax": int(GripperAction.CLOSE_SOFT_RELAX),
+            }
+            if isinstance(raw_action, bool):
+                self._serve_json(400, {"ok": False, "error": f"action kẹp không hợp lệ: {raw_action}"})
+                return
+            try:
+                if isinstance(raw_action, str):
+                    key = raw_action.strip().lower()
+                    action = grip_map[key] if key in grip_map else int(key)
+                else:
+                    action = int(raw_action)
+                raw_angle = body.get("angle_deg", 0)
+                if isinstance(raw_angle, bool):
+                    raise ValueError("invalid angle")
+                angle_deg = int(round(float(raw_angle)))
+            except (TypeError, ValueError):
+                self._serve_json(400, {"ok": False, "error": "action hoặc angle_deg không hợp lệ."})
+                return
+            if not (0 <= action <= int(GripperAction.CLOSE_SOFT_RELAX)):
+                self._serve_json(400, {"ok": False, "error": f"action kẹp không hợp lệ: {action}"})
+                return
+            if not (0 <= angle_deg <= 180):
+                self._serve_json(400, {"ok": False, "error": "angle_deg phải nằm trong [0, 180]."})
+                return
+
+            res = self._json_safe_arm_res(active_uart.send_cmd_gripper(action=action, angle_deg=angle_deg, timeout_s=8.0))
             self._serve_json(200 if res.get("ok") else 500, res)
 
         def _handle_dataset_capture(self, body: dict[str, Any]) -> None:

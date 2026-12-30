@@ -318,12 +318,21 @@ def _sample_target() -> ScannedFruit3D:
 
 class TestHarvestFsm(unittest.TestCase):
     def test_defaults_locked(self) -> None:
+        from vision_config import ARM_ORIGIN_ROBOT_MM, ARM_THETA_BASE_LIM, HOME_BASE_DEG, solve_arm_ik_mk2
+
         pose = default_camera_pose_config()
         self.assertEqual(pose["portrait_rotation"], "90_cw")
-        self.assertEqual(SAFE_FOLD_BASE_DEG, -90.0)
+        self.assertEqual(HOME_BASE_DEG, -90.0)
+        self.assertEqual(SAFE_FOLD_BASE_DEG, -85.0)
+        self.assertEqual(ARM_THETA_BASE_LIM, (-92.0, 200.0))
         self.assertEqual(TREE_STOP_FINAL_OFFSET_MM, -125.0)
-        p_pre = compute_pre_approach_robot_mm((450.0, 125.0, 680.0), (0.0, 125.0, 675.0), 70.0)
-        self.assertAlmostEqual(float(p_pre[0]), 380.0, places=1)
+        aim = (550.0, 125.0, 680.0)
+        p_pre = compute_pre_approach_robot_mm(aim, ARM_ORIGIN_ROBOT_MM, 70.0)
+        ik_aim = solve_arm_ik_mk2(aim, arm_origin_robot_mm=ARM_ORIGIN_ROBOT_MM)
+        ik_pre = solve_arm_ik_mk2(p_pre, arm_origin_robot_mm=ARM_ORIGIN_ROBOT_MM)
+        self.assertTrue(ik_aim.reachable and ik_pre.reachable)
+        self.assertAlmostEqual(ik_aim.theta_base_deg, ik_pre.theta_base_deg, places=4)
+        self.assertAlmostEqual(float(np.linalg.norm(np.asarray(aim) - p_pre)), 70.0, places=4)
 
     def test_pre_homed_skips_full_home_and_picks_fruit(self) -> None:
         io = _FakeHarvestIo(arm_homed=True)

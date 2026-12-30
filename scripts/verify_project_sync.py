@@ -205,15 +205,30 @@ def check_kinematics_and_soft_limits(root: Path = REPO_ROOT) -> list[str]:
         return (float(m.group(1)), float(m.group(2)))
 
     pairs = [
+        ("ARM_DH_L1_MM", _get_h("ARM_DH_L1_MM"), _get_py_num("ARM_DH_L1_MM")),
+        ("ARM_DH_L2_MM", _get_h("ARM_DH_L2_MM"), _get_py_num("ARM_DH_L2_MM")),
         ("ARM_L1_MM", _get_h("ARM_L1_MM"), _get_py_num("ARM_L1_MM")),
         ("ARM_L2_MM", _get_h("ARM_L2_MM"), _get_py_num("ARM_L2_MM")),
+        ("ARM_DH_L5_MM", _get_h("ARM_DH_L5_MM"), _get_py_num("ARM_DH_L5_MM")),
         ("ARM_L_GRIP_MM", _get_h("ARM_L_GRIP_MM"), _get_py_num("ARM_L_GRIP_MM")),
         ("ARM_RW_MAX_MM", _get_h("ARM_RW_MAX_MM"), _get_py_num("ARM_RW_MAX_MM")),
+        ("ARM_DW_MIN_MM", _get_h("ARM_DW_MIN_MM"), _get_py_num("ARM_DW_MIN_MM")),
+        ("ARM_RW_MIN_MM", _get_h("ARM_RW_MIN_MM"), _get_py_num("ARM_RW_MIN_MM")),
         ("ARM_LIFT_Z_MM", _get_h("ARM_LIFT_Z_MM"), _get_py_num("ARM_LIFT_Z_MM")),
     ]
     for label, hv, pv in pairs:
         if not (math.isnan(hv) or math.isnan(pv)) and abs(hv - pv) > 1e-4:
             errors.append(f"[KIN] Lệch {label}: arm_actuators.h={hv} vs vision_config.py={pv}.")
+
+    pinout_h = root / "firmware_esp32" / "include" / "pinout.h"
+    if pinout_h.exists():
+        p_src = _read_text(pinout_h)
+        m_hb = re.search(r"constexpr\s+float\s+HOME_BASE_DEG\s*=\s*([\-0-9.]+)f?\s*;", p_src)
+        py_hb = _get_py_num("HOME_BASE_DEG")
+        if not m_hb:
+            errors.append("[HOMING] Thiếu HOME_BASE_DEG trong pinout.h.")
+        elif not math.isnan(py_hb) and abs(float(m_hb.group(1)) - py_hb) > 1e-4:
+            errors.append(f"[HOMING] Lệch HOME_BASE_DEG: pinout.h={m_hb.group(1)} vs vision_config.py={py_hb}.")
 
     base_lim = _get_py_pair("ARM_THETA_BASE_LIM")
     sh_lim = _get_py_pair("ARM_THETA_SH_LIM")

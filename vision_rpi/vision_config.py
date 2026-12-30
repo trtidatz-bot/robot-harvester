@@ -126,7 +126,9 @@ FRUIT_CLASS_SPECS: dict[str, dict[str, float]] = {
 }
 
 # Tham số mặc định cho cấu hình độ cao/góc đặt camera & Motion-Stereo (Ý tưởng 1 v2)
-CAM_DEFAULT_POS_ROBOT_MM: tuple[float, float, float] = (0.0, 155.0, 425.0)
+# Camera 1 đặt cao +1000 mm so với khớp đế theta1 (Z_theta1 = 209 mm -> Z_cam = 1209 mm).
+CAM_HEIGHT_ABOVE_THETA1_MM: float = 1000.0
+CAM_DEFAULT_POS_ROBOT_MM: tuple[float, float, float] = (0.0, 155.0, 1209.0)
 CAM_DEFAULT_RPY_DEG: tuple[float, float, float] = (0.0, 18.0, 0.0)
 CAM_DEFAULT_PORTRAIT_ROTATION: str = "90_cw"
 STEREO_DEFAULT_STEP_MM: float = 150.0
@@ -135,8 +137,10 @@ BURST_DEFAULT_FRAMES: int = 2
 BURST_DEFAULT_INTERVAL_MS: int = 350
 YOLO_DEFAULT_CONF: float = 0.45
 
-# Tham số FSM Look-then-Move, tư thế an toàn & ngàm Clamshell (tham số hóa chờ chốt thùng)
-SAFE_FOLD_BASE_DEG: float = -90.0
+# Tham số FSM Look-then-Move, tư thế an toàn & ngàm Clamshell
+# Homing đế xoay KW12-3 ở phía ngoài xe (-90°); quay +90° CCW chỉ thẳng vào phía cây (0°, +X).
+HOME_BASE_DEG: float = -90.0
+SAFE_FOLD_BASE_DEG: float = -85.0  # Lùi +5° CCW khỏi công tắc -90° để nhả KW12-3 về LOW
 SAFE_FOLD_SHLD_DEG: float = 100.0
 SAFE_FOLD_ELBW_DEG: float = -40.0
 SCAN_PARK_POSE_DEG: tuple[float, float, float] = (SAFE_FOLD_BASE_DEG, SAFE_FOLD_SHLD_DEG, SAFE_FOLD_ELBW_DEG)
@@ -161,11 +165,11 @@ MAX_TIME_PER_TREE_S: float = 60.0
 MATCH_HARD_FINISH_SEC: int = 297
 ARM_MAX_X_ROBOT_MM: float = 780.0
 
-# Chiến lược tách trái & điểm giao thùng (giữ tham số hóa chờ chốt CAD thùng chứa)
+# Chiến lược tách trái & điểm giao thùng (giữ tham số hóa trong dải Base [-92°, +200°])
 DETACH_MODE: str = "clamshell_oblique"  # "clamshell_oblique" | "hook_lift_z"
-DEPOSIT_POSE_DEG: tuple[float, float, float] = (-135.0, 75.0, -25.0)
-BIN_PICK_POSES_DEG: tuple[tuple[float, float, float], ...] = ((-135.0, 65.0, -35.0),)
-TUBE_DROP_POSE_DEG: tuple[float, float, float] = (-175.0, 70.0, -15.0)
+DEPOSIT_POSE_DEG: tuple[float, float, float] = (135.0, 75.0, -25.0)
+BIN_PICK_POSES_DEG: tuple[tuple[float, float, float], ...] = ((135.0, 65.0, -35.0),)
+TUBE_DROP_POSE_DEG: tuple[float, float, float] = (-85.0, 70.0, -15.0)
 
 # Tham số kéo xiên xuống-lùi tách khớp nam châm (giữ `Base` đứng yên)
 FRUIT_DETACH_DELTA_R_MM: float = -30.0
@@ -276,21 +280,25 @@ UART_BAUDRATE: int = 115200
 UART_HEALTH_INTERVAL_S: float = 1.0
 
 # ==============================================================================
-# 3. HÌNH HỌC EYE-TO-HAND & VÙNG LÀM VIỆC CÁNH TAY MK2 v2 (MM)
+# 3. HÌNH HỌC EYE-TO-HAND & ĐỘNG HỌC D-H MỚI (30/12/2026, MM)
 # ==============================================================================
-CAM_POS_ROBOT_MM: tuple[float, float, float] = (-115.0, 155.0, 620.0)
-ARM_ORIGIN_ROBOT_MM: tuple[float, float, float] = (0.0, 125.0, 675.0)
+ARM_ORIGIN_ROBOT_MM: tuple[float, float, float] = (0.0, 125.0, 209.0)  # Tâm khớp đế theta1 trên sàn tầng 2
+CAM_POS_ROBOT_MM: tuple[float, float, float] = (0.0, 155.0, 1209.0)    # +1000 mm phía trên khớp theta1
 
-ARM_L1_MM: float = 310.0
-ARM_L2_MM: float = 345.0
-ARM_L_GRIP_MM: float = 105.0
-ARM_RW_MAX_MM: float = 609.15
-ARM_RW_MIN_MM: float = 120.0
+ARM_DH_L1_MM: float = 70.0    # D-H l1
+ARM_DH_L2_MM: float = 85.0    # D-H l2 (theta1 -> shoulder theta2)
+ARM_L1_MM: float = 600.0      # D-H l3 upper arm
+ARM_L2_MM: float = 300.0      # D-H l4 forearm
+ARM_DH_L5_MM: float = 100.0   # D-H l5 lateral offset
+ARM_L_GRIP_MM: float = 0.0    # Đã gộp vào bảng D-H (l1, l5)
+ARM_RW_MAX_MM: float = 837.0  # 0.93 * (600 + 300)
+ARM_DW_MIN_MM: float = 301.0  # |600 - 300| + 1
+ARM_RW_MIN_MM: float = 105.0  # > l5 = 100 mm
 ARM_LIFT_Z_MM: float = 25.0
 ARM_Z_MIN_ROBOT_MM: float = 180.0
 ARM_Z_MAX_ROBOT_MM: float = 1250.0
 
-ARM_THETA_BASE_LIM: tuple[float, float] = (-185.0, 185.0)
+ARM_THETA_BASE_LIM: tuple[float, float] = (-92.0, 200.0)
 ARM_THETA_SH_LIM: tuple[float, float] = (-36.0, 140.0)
 ARM_THETA_FA_LIM: tuple[float, float] = (-115.0, 70.0)
 ARM_ELBOW_INTERIOR_LIM: tuple[float, float] = (28.0, 155.0)
@@ -559,6 +567,56 @@ def parse_tree_marker_to_index(raw: Any) -> dict[int, int]:
     return dict(sorted(parsed.items()))
 
 
+def compute_elbow_interior_deg(sh_deg: float, el_deg: float) -> float:
+    """Tính góc trong khuỷu tay (độ, [0, 180]) khớp 100% với `arm_actuators.cpp`."""
+    diff = abs(((float(el_deg) - float(sh_deg) + 180.0) % 360.0) - 180.0)
+    return 180.0 - diff
+
+
+def validate_arm_joint_angles(
+    base_deg: float,
+    sh_deg: float,
+    el_deg: float,
+) -> tuple[bool, float, str]:
+    """Kiểm tra 3 góc khớp (Base, Shoulder, Elbow) theo Soft Limit MK2 v2 & góc khuỷu trong."""
+    try:
+        b = float(base_deg)
+        s = float(sh_deg)
+        e = float(el_deg)
+    except (TypeError, ValueError):
+        return False, 0.0, "Góc khớp phải là số hợp lệ."
+    if not (math.isfinite(b) and math.isfinite(s) and math.isfinite(e)):
+        return False, 0.0, "Góc khớp phải là số hữu hạn."
+
+    el_inter = compute_elbow_interior_deg(s, e)
+    if not (ARM_THETA_BASE_LIM[0] <= b <= ARM_THETA_BASE_LIM[1]):
+        return (
+            False,
+            round(el_inter, 2),
+            f"Góc Base ({b:.1f}°) ngoài Soft Limit [{ARM_THETA_BASE_LIM[0]:.0f}°, {ARM_THETA_BASE_LIM[1]:.0f}°].",
+        )
+    if not (ARM_THETA_SH_LIM[0] <= s <= ARM_THETA_SH_LIM[1]):
+        return (
+            False,
+            round(el_inter, 2),
+            f"Góc Shoulder ({s:.1f}°) ngoài Soft Limit [{ARM_THETA_SH_LIM[0]:.0f}°, {ARM_THETA_SH_LIM[1]:.0f}°].",
+        )
+    if not (ARM_THETA_FA_LIM[0] <= e <= ARM_THETA_FA_LIM[1]):
+        return (
+            False,
+            round(el_inter, 2),
+            f"Góc Elbow ({e:.1f}°) ngoài Soft Limit [{ARM_THETA_FA_LIM[0]:.0f}°, {ARM_THETA_FA_LIM[1]:.0f}°].",
+        )
+    if not (ARM_ELBOW_INTERIOR_LIM[0] <= el_inter <= ARM_ELBOW_INTERIOR_LIM[1]):
+        return (
+            False,
+            round(el_inter, 2),
+            f"Góc khuỷu trong ({el_inter:.1f}°) ngoài giới hạn an toàn "
+            f"[{ARM_ELBOW_INTERIOR_LIM[0]:.0f}°, {ARM_ELBOW_INTERIOR_LIM[1]:.0f}°].",
+        )
+    return True, round(el_inter, 2), "OK"
+
+
 def default_camera_pose_config() -> dict[str, Any]:
     """Cấu hình mặc định độ cao/góc đặt Logitech C930e, Motion-Stereo & căn mã cây động."""
     return {
@@ -578,6 +636,9 @@ def default_camera_pose_config() -> dict[str, Any]:
         "tree_tag_to_stop1_mm": float(TREE_TAG_TO_STOP1_MM),
         "tree_stop_final_offset_mm": float(TREE_STOP_FINAL_OFFSET_MM),
         "tree_marker_to_index": {str(k): int(v) for k, v in sorted(TREE_MARKER_TO_INDEX.items())},
+        "scan_park_base_deg": float(SAFE_FOLD_BASE_DEG),
+        "scan_park_shld_deg": float(SAFE_FOLD_SHLD_DEG),
+        "scan_park_elbw_deg": float(SAFE_FOLD_ELBW_DEG),
     }
 
 
@@ -603,8 +664,8 @@ def validate_camera_pose_config(
         raise ValueError("y_mm phải nằm trong [-250.0, 300.0] mm.")
 
     z_mm = float(_parse_number(merged.get("z_mm"), "z_mm"))
-    if not (150.0 <= z_mm <= 850.0):
-        raise ValueError("z_mm phải nằm trong [150.0, 850.0] mm.")
+    if not (150.0 <= z_mm <= 1600.0):
+        raise ValueError("z_mm phải nằm trong [150.0, 1600.0] mm.")
 
     roll_deg = float(_parse_number(merged.get("roll_deg"), "roll_deg"))
     if not (-30.0 <= roll_deg <= 30.0):
@@ -666,6 +727,21 @@ def validate_camera_pose_config(
     raw_tree_map = merged.get("tree_marker_to_index", TREE_MARKER_TO_INDEX)
     parsed_tree_map = parse_tree_marker_to_index(raw_tree_map)
 
+    scan_park_base_deg = float(
+        _parse_number(merged.get("scan_park_base_deg", SAFE_FOLD_BASE_DEG), "scan_park_base_deg")
+    )
+    scan_park_shld_deg = float(
+        _parse_number(merged.get("scan_park_shld_deg", SAFE_FOLD_SHLD_DEG), "scan_park_shld_deg")
+    )
+    scan_park_elbw_deg = float(
+        _parse_number(merged.get("scan_park_elbw_deg", SAFE_FOLD_ELBW_DEG), "scan_park_elbw_deg")
+    )
+    ok_park, _park_inter, park_reason = validate_arm_joint_angles(
+        scan_park_base_deg, scan_park_shld_deg, scan_park_elbw_deg
+    )
+    if not ok_park:
+        raise ValueError(f"Tư thế chờ quét Camera 1 không hợp lệ: {park_reason}")
+
     return {
         "x_mm": round(x_mm, 2),
         "y_mm": round(y_mm, 2),
@@ -683,6 +759,9 @@ def validate_camera_pose_config(
         "tree_tag_to_stop1_mm": round(tree_tag_to_stop1_mm, 1),
         "tree_stop_final_offset_mm": round(tree_stop_final_offset_mm, 1),
         "tree_marker_to_index": {str(k): int(v) for k, v in sorted(parsed_tree_map.items())},
+        "scan_park_base_deg": round(scan_park_base_deg, 1),
+        "scan_park_shld_deg": round(scan_park_shld_deg, 1),
+        "scan_park_elbw_deg": round(scan_park_elbw_deg, 1),
     }
 
 
@@ -1082,38 +1161,91 @@ class ArmIKSolution:
     reason: str = "OK"
 
 
+def solve_arm_fk_mk2(
+    theta_base_deg: float,
+    theta_shoulder_deg: float,
+    theta_forearm_deg: float,
+    arm_origin_robot_mm: tuple[float, float, float] = ARM_ORIGIN_ROBOT_MM,
+) -> np.ndarray:
+    """Giải động học thuận D-H mới (30/12/2026) từ góc khớp MK2 sang hệ Robot Base (mm).
+
+    Ánh xạ thuận tay phải (det = +1):
+      x_arm = -P_x^DH = l1 + c1*A + l5*s1
+      y_arm = -P_z^DH = s1*A - l5*c1
+      z_arm = -P_y^DH = l2 + B
+    với A = l3*cos(theta_sh) + l4*cos(theta_fa), B = l3*sin(theta_sh) + l4*sin(theta_fa),
+    trong đó theta_fa = theta_2 + theta_3 là góc tuyệt đối cẳng tay MK2.
+    """
+    ox, oy, oz = [float(v) for v in arm_origin_robot_mm]
+    t1 = math.radians(float(theta_base_deg))
+    t2 = math.radians(float(theta_shoulder_deg))
+    tf = math.radians(float(theta_forearm_deg))
+    a_val = ARM_L1_MM * math.cos(t2) + ARM_L2_MM * math.cos(tf)
+    b_val = ARM_L1_MM * math.sin(t2) + ARM_L2_MM * math.sin(tf)
+    c1, s1 = math.cos(t1), math.sin(t1)
+    x_arm = ARM_DH_L1_MM + c1 * a_val + ARM_DH_L5_MM * s1
+    y_arm = s1 * a_val - ARM_DH_L5_MM * c1
+    z_arm = ARM_DH_L2_MM + b_val
+    return np.array([ox + x_arm, oy + y_arm, oz + z_arm], dtype=np.float64)
+
+
 def solve_arm_ik_mk2(
     p_robot_mm: tuple[float, float, float] | np.ndarray,
     arm_origin_robot_mm: tuple[float, float, float] = ARM_ORIGIN_ROBOT_MM,
 ) -> ArmIKSolution:
-    """Giải động học ngược EEZYbotARM MK2 v2 và kiểm tra Soft Limits theo CAD v2."""
+    """Giải động học ngược dạng đóng theo bảng D-H mới (l1=70, l2=85, l3=600, l4=300, l5=100 mm).
+
+    - Góc đế `theta_base_deg`: 0° hướng vào cây (+X), dương quay CCW nhìn từ trên xuống,
+      Home KW12-3 tại -90° (hướng ra phía ngoài xe; quay +90° CCW -> 0°).
+    - Quy đổi góc khuỷu MK2: trả về góc tuyệt đối cẳng tay `theta_forearm_deg = theta_2 + theta_3`
+      chuẩn hóa về `(-180°, +180°]`.
+    """
     px, py, pz = [float(v) for v in np.asarray(p_robot_mm, dtype=np.float64).ravel()[:3]]
-    ox, oy, oz = arm_origin_robot_mm
-    dx, dy, dz = px - ox, py - oy, pz - oz
+    ox, oy, oz = [float(v) for v in arm_origin_robot_mm]
+    dx_p = px - ox - ARM_DH_L1_MM
+    dy_p = py - oy
+    dz_p = pz - oz - ARM_DH_L2_MM
 
-    tb = math.degrees(math.atan2(dy, dx))
-    r_tip = math.hypot(dx, dy)
-    r_w = r_tip - ARM_L_GRIP_MM
-    d_w = math.hypot(r_w, dz)
-    d_min = abs(ARM_L1_MM - ARM_L2_MM)
+    r2 = dx_p * dx_p + dy_p * dy_p
+    r_tip = math.sqrt(r2)
+    if r_tip < ARM_RW_MIN_MM or r2 <= ARM_DH_L5_MM * ARM_DH_L5_MM + 1e-6:
+        tb_fb = math.degrees(math.atan2(dy_p, dx_p))
+        return ArmIKSolution(False, tb_fb, 0.0, 0.0, 180.0, r_tip, abs(dz_p), "TOO_CLOSE")
 
-    if r_tip < ARM_RW_MIN_MM or r_w <= 0.0:
-        return ArmIKSolution(False, tb, 0.0, 0.0, 180.0, r_tip, d_w, "TOO_CLOSE")
-    if d_w > ARM_RW_MAX_MM or d_w < d_min + 1e-6:
+    # Nhánh thuận (sigma_1 = +1)
+    a_val = math.sqrt(r2 - ARM_DH_L5_MM * ARM_DH_L5_MM)
+    tb = math.degrees(
+        math.atan2(
+            a_val * dy_p + ARM_DH_L5_MM * dx_p,
+            a_val * dx_p - ARM_DH_L5_MM * dy_p,
+        )
+    )
+    # Hỗ trợ dải quay liên tục CCW [-92°, +200°] (tránh vùng công tắc -90°)
+    if tb < ARM_THETA_BASE_LIM[0] and (tb + 360.0) <= ARM_THETA_BASE_LIM[1]:
+        tb += 360.0
+
+    b_val = dz_p
+    d_w = math.hypot(a_val, b_val)
+    if d_w > ARM_RW_MAX_MM or d_w < ARM_DW_MIN_MM:
         return ArmIKSolution(False, tb, 0.0, 0.0, 180.0, r_tip, d_w, "OUT_OF_SPHERE")
 
-    phi = math.atan2(dz, r_w)
-    cos_psi = max(-1.0, min(1.0, (ARM_L1_MM**2 + d_w**2 - ARM_L2_MM**2) / (2.0 * ARM_L1_MM * d_w)))
-    psi = math.acos(cos_psi)
+    c3 = (a_val * a_val + b_val * b_val - ARM_L1_MM**2 - ARM_L2_MM**2) / (2.0 * ARM_L1_MM * ARM_L2_MM)
+    if abs(c3) > 1.0 + 1e-9:
+        return ArmIKSolution(False, tb, 0.0, 0.0, 180.0, r_tip, d_w, "OUT_OF_SPHERE")
+    c3 = max(-1.0, min(1.0, c3))
 
     candidates: list[tuple[bool, float, float, float]] = []
-    for sign in (+1.0, -1.0):
-        ts = math.degrees(phi + sign * psi)
-        re_w = ARM_L1_MM * math.cos(math.radians(ts))
-        ze_w = ARM_L1_MM * math.sin(math.radians(ts))
-        tf = math.degrees(math.atan2(dz - ze_w, r_w - re_w))
-        diff = abs(((tf - ts + 180.0) % 360.0) - 180.0)
-        el_inter = 180.0 - diff
+    # Ưu tiên nhánh khuỷu trên (sigma_3 = -1 -> theta_3 < 0)
+    for sigma3 in (-1.0, +1.0):
+        s3 = sigma3 * math.sqrt(max(0.0, 1.0 - c3 * c3))
+        t3 = math.atan2(s3, c3)
+        k1 = ARM_L1_MM + ARM_L2_MM * c3
+        k2 = ARM_L2_MM * s3
+        t2 = math.atan2(k1 * b_val - k2 * a_val, k1 * a_val + k2 * b_val)
+
+        ts = math.degrees(t2)
+        tf = ((math.degrees(t2 + t3) + 180.0) % 360.0) - 180.0
+        el_inter = 180.0 - abs(math.degrees(t3))
         ok_lim = (
             ARM_THETA_BASE_LIM[0] <= tb <= ARM_THETA_BASE_LIM[1]
             and ARM_THETA_SH_LIM[0] <= ts <= ARM_THETA_SH_LIM[1]
@@ -1184,15 +1316,17 @@ def check_clamshell_detach_workspace(
 
     if not (dx > 50.0 and ARM_Z_MIN_ROBOT_MM <= pz <= ARM_Z_MAX_ROBOT_MM):
         return False, r_xy, (use_dr, use_dz)
-    if not solve_arm_ik_mk2(pt, arm_origin_robot_mm=arm_origin_robot_mm).reachable:
+    ik_pick = solve_arm_ik_mk2(pt, arm_origin_robot_mm=arm_origin_robot_mm)
+    if not ik_pick.reachable:
         return False, r_xy, (use_dr, use_dz)
 
-    r_end = r_xy + use_dr
-    z_end = pz + use_dz
-    if r_end <= 50.0 or z_end < ARM_Z_MIN_ROBOT_MM:
+    # Kéo xiên giữ nguyên góc Base (khớp 0x44 CMD_ARM_LINEAR kể cả khi có lệch ngang l5 = 100 mm)
+    tb_rad = math.radians(ik_pick.theta_base_deg)
+    p_end = np.array(
+        [px + math.cos(tb_rad) * use_dr, py + math.sin(tb_rad) * use_dr, pz + use_dz],
+        dtype=np.float64,
+    )
+    if (p_end[0] - ox) <= 50.0 or p_end[2] < ARM_Z_MIN_ROBOT_MM:
         return False, r_xy, (use_dr, use_dz)
-
-    ux, uy = dx / max(1e-6, r_xy), dy / max(1e-6, r_xy)
-    p_end = np.array([ox + ux * r_end, oy + uy * r_end, z_end], dtype=np.float64)
     ok_end = solve_arm_ik_mk2(p_end, arm_origin_robot_mm=arm_origin_robot_mm).reachable
     return bool(ok_end), r_xy, (use_dr, use_dz)

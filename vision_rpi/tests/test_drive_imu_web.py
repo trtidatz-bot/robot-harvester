@@ -766,6 +766,282 @@ class TestWebSensorsAndDriveLockout(unittest.TestCase):
         finally:
             server.stop()
 
+    def test_arm_soft_limits_and_scan_park_pose_config(self) -> None:
+        from tempfile import TemporaryDirectory
+        from vision_config import (
+            compute_elbow_interior_deg,
+            default_camera_pose_config,
+            load_camera_pose_config,
+            save_camera_pose_config,
+            validate_arm_joint_angles,
+            validate_camera_pose_config,
+        )
+
+        self.assertAlmostEqual(compute_elbow_interior_deg(100.0, -40.0), 40.0, places=2)
+        ok, inter, _ = validate_arm_joint_angles(-85.0, 100.0, -40.0)
+        self.assertTrue(ok)
+        self.assertAlmostEqual(inter, 40.0, places=1)
+
+        # Vi phạm Base, Shoulder, Elbow, và góc khuỷu trong
+        self.assertFalse(validate_arm_joint_angles(-95.0, 100.0, -40.0)[0])
+        self.assertFalse(validate_arm_joint_angles(0.0, 145.0, 0.0)[0])
+        self.assertFalse(validate_arm_joint_angles(0.0, 50.0, -120.0)[0])
+        self.assertFalse(validate_arm_joint_angles(0.0, 130.0, -45.0)[0])  # el_inter = 5 deg < 28 deg
+
+        defaults = default_camera_pose_config()
+        self.assertEqual(defaults["scan_park_base_deg"], -85.0)
+        self.assertEqual(defaults["scan_park_shld_deg"], 100.0)
+        self.assertEqual(defaults["scan_park_elbw_deg"], -40.0)
+
+        with self.assertRaises(ValueError):
+            validate_camera_pose_config({"scan_park_base_deg": -100.0})
+
+        with TemporaryDirectory() as tmp:
+            cfg_path = Path(tmp) / "camera_pose_config.json"
+            saved = save_camera_pose_config(
+                {"scan_park_base_deg": -70.0, "scan_park_shld_deg": 95.0, "scan_park_elbw_deg": -35.0},
+                cfg_path,
+            )
+            loaded = load_camera_pose_config(cfg_path)
+            self.assertEqual(loaded["scan_park_base_deg"], saved["scan_park_base_deg"])
+            self.assertEqual(loaded["scan_park_shld_deg"], 95.0)
+            self.assertEqual(loaded["scan_park_elbw_deg"], -35.0)
+
+    def test_arm_web_calibration_endpoints_and_403_lockout(self) -> None:
+        from tempfile import TemporaryDirectory
+        from camera_stream import CameraPoseConfigController, MJPEGStreamServer
+        from uart_health import (
+            ArmDoneFlags,
+            ArmDonePayload,
+            EspTelemetryPayload,
+            FrameParser,
+            HwErrMask,
+            ImuOdomFlags,
+            ImuOdomPayload,
+            MsgType,
+            StopReason,
+            UartHealthReporter,
+            pack_arm_done,
+            pack_esp_telemetry,
+            pack_frame,
+            pack_imu_odom,
+        )
+
+        class _ArmMockSerial(_MockSerial):
+            def write(self, data: bytes) -> int:
+                raw = bytes(data)
+                with self._lock:
+                    self.written_frames.append(raw)
+                for seq, mtype, _payload in FrameParser().feed(raw):
+                    if mtype >= 0x30:
+                        ack = pack_frame(
+                            seq,
+                            MsgType.MSG_ACK,
+                            struct.pack("<BB", seq & 0xFF, mtype & 0xFF),
+                        )
+                        with self._lock:
+                            self._rx_buf.extend(ack)
+                            if mtype in (
+                                int(MsgType.CMD_ARM_MOVE),
+                                int(MsgType.CMD_ARM_HOME),
+                                int(MsgType.CMD_GRIPPER),
+                            ):
+                                done = pack_frame(
+                                    seq,
+                                    MsgType.MSG_ARM_DONE,
+                                    pack_arm_done(
+                                        ArmDonePayload(
+                                            cmd_seq=seq & 0xFF,
+                                            cmd_type=mtype & 0xFF,
+                                            arm_base_deg_x10=-800,
+                                            arm_sh_deg_x10=1000,
+                                            arm_el_deg_x10=-400,
+                                            duration_ms=120,
+                                            status_flags=int(ArmDoneFlags.OK | ArmDoneFlags.HOMED),
+                                            grip_angle_deg=25,
+                                        )
+                                    ),
+                                )
+                                self._rx_buf.extend(done)
+                            self.in_waiting = len(self._rx_buf)
+                return len(raw)
+
+        class _FakeFsm:
+            def __init__(self) -> None:
+                self.updated: list[dict] = []
+
+            def update_tree_config(self, cfg: dict) -> None:
+                self.updated.append(dict(cfg))
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        mock_ser = _ArmMockSerial(auto_ack=False)
+        reporter._ser = mock_ser
+        stop_rx = threading.Event()
+
+        def _pump_rx() -> None:
+            while not stop_rx.is_set():
+                chunk = mock_ser.read(256)
+                if chunk:
+                    reporter.process_rx_bytes(chunk)
+                else:
+                    time.sleep(0.005)
+
+        rx_thread = threading.Thread(target=_pump_rx, daemon=True)
+        rx_thread.start()
+
+        reporter.process_rx_bytes(
+            pack_frame(
+                1,
+                MsgType.MSG_ESP_TELEMETRY,
+                pack_esp_telemetry(
+                    EspTelemetryPayload(
+                        match_active=0,
+                        match_elapsed_s=0,
+                        hw_err_mask=int(HwErrMask.LIMIT_BASE | HwErrMask.LIMIT_ELBW),
+                        arm_base_deg_x10=-850,
+                        arm_sh_deg_x10=1000,
+                        arm_el_deg_x10=-400,
+                    )
+                ),
+            )
+        )
+        reporter.process_rx_bytes(
+            pack_frame(
+                2,
+                MsgType.MSG_IMU_ODOM,
+                pack_imu_odom(ImuOdomPayload(flags=int(ImuOdomFlags.IMU_OK | ImuOdomFlags.ARM_HOMED))),
+            )
+        )
+
+        with TemporaryDirectory() as tmp:
+            fake_fsm = _FakeFsm()
+            pose_ctrl = CameraPoseConfigController(
+                config_path=Path(tmp) / "camera_pose_config.json",
+                fsm_controller=fake_fsm,
+            )
+            server = MJPEGStreamServer(
+                host="127.0.0.1",
+                port=0,
+                uart_reporter=reporter,
+                camera_pose_controller=pose_ctrl,
+            )
+            server.start()
+            base = f"http://127.0.0.1:{server.port}"
+            try:
+                # 1. GET /api/sensors có block "arm"
+                with urllib.request.urlopen(f"{base}/api/sensors", timeout=2.0) as r:
+                    self.assertEqual(r.status, 200)
+                    sdata = json.loads(r.read().decode("utf-8"))
+                    arm = sdata["arm"]
+                    self.assertTrue(arm["connected"])
+                    self.assertEqual(arm["base_deg"], -85.0)
+                    self.assertEqual(arm["sh_deg"], 100.0)
+                    self.assertEqual(arm["el_deg"], -40.0)
+                    self.assertAlmostEqual(arm["elbow_interior_deg"], 40.0, places=1)
+                    self.assertTrue(arm["arm_homed"])
+                    self.assertTrue(arm["limit_base"])
+                    self.assertFalse(arm["limit_shld"])
+                    self.assertTrue(arm["limit_elbw"])
+                    self.assertEqual(arm["scan_park_pose_deg"], [-85.0, 100.0, -40.0])
+
+                # 2. POST /api/arm/move tương đối (+5 deg Base) & tuyệt đối
+                code, r_jog = self._http_post_json(
+                    f"{base}/api/arm/move",
+                    {"delta_base_deg": 5.0, "speed_pct": 30},
+                )
+                self.assertEqual(code, 200)
+                self.assertTrue(r_jog["ok"])
+                self.assertEqual(r_jog["target_deg"], [-80.0, 100.0, -40.0])
+
+                code, r_abs = self._http_post_json(
+                    f"{base}/api/arm/move",
+                    {"base_deg": -70.0, "sh_deg": 95.0, "el_deg": -35.0, "speed_pct": 40},
+                )
+                self.assertEqual(code, 200)
+                self.assertTrue(r_abs["ok"])
+
+                # Từ chối góc vi phạm Soft Limit & góc khuỷu trong
+                code_bad1, _ = self._http_post_json(
+                    f"{base}/api/arm/move",
+                    {"base_deg": -99.0, "sh_deg": 100.0, "el_deg": -40.0},
+                )
+                self.assertEqual(code_bad1, 400)
+                code_bad2, _ = self._http_post_json(
+                    f"{base}/api/arm/move",
+                    {"base_deg": 0.0, "sh_deg": 130.0, "el_deg": -45.0},
+                )
+                self.assertEqual(code_bad2, 400)
+
+                # 3. Lưu Tư thế Quét Cam 1 qua /api/camera/pose -> FSM nhận hot-reload
+                code_pose, r_pose = self._http_post_json(
+                    f"{base}/api/camera/pose",
+                    {"scan_park_base_deg": -72.0, "scan_park_shld_deg": 96.0, "scan_park_elbw_deg": -36.0},
+                )
+                self.assertEqual(code_pose, 200)
+                self.assertEqual(r_pose["config"]["scan_park_base_deg"], -72.0)
+                self.assertEqual(len(fake_fsm.updated), 1)
+                self.assertEqual(fake_fsm.updated[0]["scan_park_base_deg"], -72.0)
+
+                # 4. POST /api/arm/home (số 3, "base", "scan_park")
+                for act in (3, "base", "scan_park"):
+                    code_h, r_h = self._http_post_json(f"{base}/api/arm/home", {"action": act})
+                    self.assertEqual(code_h, 200)
+                    self.assertTrue(r_h["ok"])
+
+                # 5. POST /api/arm/stop (STOP_ARM_ONLY=3) & /api/arm/gripper
+                code_s, r_s = self._http_post_json(f"{base}/api/arm/stop", {})
+                self.assertEqual(code_s, 200)
+                self.assertTrue(r_s["ok"])
+
+                code_g, r_g = self._http_post_json(
+                    f"{base}/api/arm/gripper",
+                    {"action": "soft_relax", "angle_deg": 105},
+                )
+                self.assertEqual(code_g, 200)
+                self.assertTrue(r_g["ok"])
+
+                # Kiểm tra có gửi đúng gói STOP_ARM_ONLY=3
+                parser = FrameParser()
+                frames_sent = []
+                for raw in mock_ser.written_frames:
+                    frames_sent.extend(parser.feed(raw))
+                self.assertTrue(
+                    any(
+                        mt == int(MsgType.CMD_STOP) and payload[0] == int(StopReason.STOP_ARM_ONLY)
+                        for _seq, mt, payload in frames_sent
+                    )
+                )
+
+                # 6. Khi match_active == 1 -> khóa cứng HTTP 403 toàn bộ API cánh tay, 0 lệnh điều khiển (0x30..0x44) gửi thêm
+                sent_before = len(mock_ser.written_frames)
+                reporter.process_rx_bytes(
+                    pack_frame(
+                        9,
+                        MsgType.MSG_ESP_TELEMETRY,
+                        pack_esp_telemetry(EspTelemetryPayload(match_active=1, match_elapsed_s=10)),
+                    )
+                )
+                for ep, body in (
+                    ("/api/arm/home", {"action": 0}),
+                    ("/api/arm/move", {"delta_base_deg": 5.0}),
+                    ("/api/arm/stop", {}),
+                    ("/api/arm/gripper", {"action": "open", "angle_deg": 25}),
+                ):
+                    code_403, d_403 = self._http_post_json(f"{base}{ep}", body)
+                    self.assertEqual(code_403, 403, f"{ep} phải bị khóa HTTP 403")
+                    self.assertFalse(d_403["ok"])
+                cmd_parser = FrameParser()
+                cmd_after = []
+                for raw in mock_ser.written_frames[sent_before:]:
+                    for _seq, mt, _payload in cmd_parser.feed(raw):
+                        if mt >= 0x30:
+                            cmd_after.append(mt)
+                self.assertEqual(cmd_after, [])
+            finally:
+                stop_rx.set()
+                rx_thread.join(timeout=1.0)
+                server.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

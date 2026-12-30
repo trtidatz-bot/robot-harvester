@@ -74,11 +74,17 @@ constexpr uint16_t MATCH_DURATION_SEC       = 300;       // 5m00s total match du
 constexpr uint32_t I2C0_FREQ_HZ             = 100000UL;  // 100 kHz Standard Mode for ~30-35 cm wire to front Floor 2
 constexpr uint8_t  MPU6050_I2C_ADDR         = 0x68;
 
-// --- Arm Limit Switch Home Reference Angles & Homing Timeout ---
-constexpr float    HOME_BASE_DEG            = -180.0f;
+// --- Arm Limit Switch Home Reference Angles, Motor DIR Invert & Homing Timeout ---
+// Base KW12-3 sits facing outward from robot (-90 deg); +90 deg CCW points arm straight into tree (0 deg, +X).
+constexpr float    HOME_BASE_DEG            = -90.0f;
 constexpr float    HOME_SHLD_DEG            = 135.0f;
 constexpr float    HOME_ELBW_DEG            = -110.0f;
 constexpr uint32_t HOME_AXIS_TIMEOUT_MS     = 18000UL;
+
+// Flip to true if physical stepper wiring moves opposite to math convention (+Base = CCW from top).
+constexpr bool     BASE_DIR_INVERT          = false;
+constexpr bool     SHLD_DIR_INVERT          = false;
+constexpr bool     ELBW_DIR_INVERT          = false;
 
 constexpr uint32_t UART1_BAUD               = 115200UL;
 constexpr uint32_t UART_LINK_TIMEOUT_MS     = 3000UL;

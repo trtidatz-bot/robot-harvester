@@ -12,11 +12,12 @@ Mã nguồn Python (thuần `cv2.aruco`, `onnxruntime`, `picamera2`, `pyserial`,
 - **Chỉnh sửa động trên Web Dashboard (`http://rpi-harvester.local:5000/`):**
   - ArUco 2 camera: `GET`/`POST /api/aruco/config` → `vision_rpi/aruco_config.json` (`.gitignore`, hot-reload không restart).
   - Độ cao/góc đặt camera & kiểm thử quét 3D: `GET`/`POST /api/camera/pose` → `vision_rpi/camera_pose_config.json` (`.gitignore`, hot-reload), `GET /api/scan/latest`, `POST /api/scan/trigger`.
-  - FSM & Dataset (lưu RAM `/tmp/robot_dataset`, không ghi mòn thẻ SD): `GET /api/fsm/status`, `POST /api/arm/home`, `POST /api/dataset/capture`, `GET /api/dataset/download.zip`.
+  - Hiệu chuẩn Homing `3× KW12-3` & Jog Tay (`STANDBY`): `GET /api/sensors` (block `"arm"`), `POST /api/arm/home` (`0..4`, tên trục, `"scan_park"`), `POST /api/arm/move` (tuyệt đối / `delta_*`, kiểm tra Soft Limit & góc khuỷu trong), `POST /api/arm/stop` (`STOP_ARM_ONLY=3`), `POST /api/arm/gripper`; lưu nóng `scan_park_*_deg` trong `camera_pose_config.json`.
+  - FSM & Dataset (lưu RAM `/tmp/robot_dataset`, không ghi mòn thẻ SD): `GET /api/fsm/status`, `POST /api/dataset/capture`, `GET /api/dataset/download.zip`.
   - **Tất cả endpoint `POST` tự khóa cứng `HTTP 403` khi `match_active == 1`.**
 
 ## Cấu trúc module
-- `vision_config.py`: Tham số SSOT (`DICT_4X4_100`, `FRUIT_SAMPLE_CLASSES`, `CAM_DEFAULT_PORTRAIT_ROTATION="90_cw"`, `SAFE_FOLD_BASE_DEG=-90.0`, `TREE_STOP_FINAL_OFFSET_MM=-125.0`, `MATCH_SOFT_CUTOFF_SEC=220`, `MATCH_CUTOFF_SEC=230`, `GRACE_FINISH_PICK_S=6.0`, `GRIP_*`, `DEPOSIT_POSE_DEG`, quản lý `aruco_config.json` & `camera_pose_config.json`, FK/IK MK2 v2 & `check_clamshell_detach_workspace()`).
+- `vision_config.py`: Tham số SSOT (`DICT_4X4_100`, `FRUIT_SAMPLE_CLASSES`, `CAM_DEFAULT_PORTRAIT_ROTATION="90_cw"`, `SAFE_FOLD_BASE_DEG=-85.0`, `TREE_STOP_FINAL_OFFSET_MM=-125.0`, `MATCH_SOFT_CUTOFF_SEC=220`, `MATCH_CUTOFF_SEC=230`, `GRACE_FINISH_PICK_S=6.0`, `GRIP_*`, `DEPOSIT_POSE_DEG`, `compute_elbow_interior_deg()`, `validate_arm_joint_angles()`, quản lý `aruco_config.json` & `camera_pose_config.json` [gồm `scan_park_*_deg`], FK/IK MK2 v2 & `check_clamshell_detach_workspace()`).
 - `aruco_detector.py`: Giải mã thuần `cv2.aruco` cho Camera 1 + `SOLVEPNP_IPPE_SQUARE` + `update_config()`/`update_extrinsics()` thread-safe.
 - `tree_aruco_camera.py`: Luồng `TreeArucoCameraWorker` thuần `cv2.aruco` cho Camera 2 OV5647 + `set_low_power_mode()` + `capture_raw_frame()` + tự phục hồi `3.0s`.
 - `fruit_detector.py`: `OnnxYoloFruitDetector` (`ncnn → onnxruntime → cv2.dnn`, letterbox `114` + unpad, `FRUIT_CLASS_SPECS` diameter), `refine_fruit_centroid_opencv()`, `track_fruits_opencv_roi()`, `analyze_frame_quality()` & CIE Lab dự phòng.
