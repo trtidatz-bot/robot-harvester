@@ -38,9 +38,9 @@ class TestVisionConfig(unittest.TestCase):
             check_arm_workspace,
         )
 
-        p_robot, p_arm = cam_point_to_robot_and_arm((0.0, 500.0, 500.0))
+        p_robot, p_arm = cam_point_to_robot_and_arm((0.0, 650.0, 500.0))
         expected_robot = np.array(
-            [CAM_POS_ROBOT_MM[0] + 500.0, CAM_POS_ROBOT_MM[1], CAM_POS_ROBOT_MM[2] - 500.0]
+            [CAM_POS_ROBOT_MM[0] + 500.0, CAM_POS_ROBOT_MM[1], CAM_POS_ROBOT_MM[2] - 650.0]
         )
         np.testing.assert_allclose(p_robot, expected_robot, atol=1e-6)
         np.testing.assert_allclose(p_arm, expected_robot - np.asarray(ARM_ORIGIN_ROBOT_MM), atol=1e-6)
@@ -54,12 +54,12 @@ class TestVisionConfig(unittest.TestCase):
         self.assertFalse(check_arm_workspace((-200.0, 125.0, 600.0))[0])
         self.assertFalse(check_arm_workspace((1050.0, 125.0, 600.0))[0])
         self.assertFalse(check_arm_workspace((700.0, 125.0, 1150.0))[0])
-        edge_pt = (650.0, 125.0, 895.0)
+        edge_pt = (550.0, 125.0, 665.0)
         self.assertTrue(check_arm_workspace(edge_pt, check_z_lift=False)[0])
         self.assertFalse(check_arm_workspace(edge_pt, check_z_lift=True)[0])
-        self.assertTrue(check_arm_workspace((550.0, 125.0, 700.0), check_z_lift=True)[0])
+        self.assertTrue(check_arm_workspace((500.0, 125.0, 600.0), check_z_lift=True)[0])
         self.assertTrue(check_arm_workspace((550.0, 125.0, 500.0), check_z_lift=True)[0])
-        for target in ((550.0, 125.0, 700.0), (450.0, 125.0, 500.0), (650.0, 200.0, 680.0)):
+        for target in ((500.0, 125.0, 600.0), (450.0, 125.0, 500.0), (520.0, 200.0, 580.0)):
             ik = solve_arm_ik_mk2(target)
             self.assertTrue(ik.reachable, f"Failed for {target}: {ik}")
             self.assertEqual(ik.reason, "OK")

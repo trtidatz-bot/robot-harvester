@@ -9,14 +9,14 @@
 namespace {
 
 // Stepper ratios @ 1/16 microstep (200 * 16 = 3200 microsteps/motor rev)
-constexpr float BASE_STEPS_PER_DEG = (200.0f * 16.0f * 3.0f) / 360.0f;   // 26.6667 (GT2 1:3)
-constexpr float SHLD_STEPS_PER_DEG = (200.0f * 16.0f * 14.0f) / 360.0f;  // 124.4444 (1:14)
-constexpr float ELBW_STEPS_PER_DEG = (200.0f * 16.0f * 14.0f) / 360.0f;  // 124.4444 (1:14)
+constexpr float BASE_STEPS_PER_DEG = (200.0f * 16.0f * BASE_GEAR_RATIO) / 360.0f;  // 35.5556 (GT2 ~4:1)
+constexpr float SHLD_STEPS_PER_DEG = (200.0f * 16.0f * SHLD_GEAR_RATIO) / 360.0f;  // 35.5556 (GT2 ~4:1)
+constexpr float ELBW_STEPS_PER_DEG = (200.0f * 16.0f * ELBW_GEAR_RATIO) / 360.0f;  // 35.5556 (GT2 ~4:1)
 
-constexpr float BASE_MAX_VEL_SPS   = 3200.0f;
-constexpr float SHLD_MAX_VEL_SPS   = 6400.0f;
-constexpr float ELBW_MAX_VEL_SPS   = 6400.0f;
-constexpr float MIN_START_VEL_SPS  = 120.0f;
+constexpr float BASE_MAX_VEL_SPS   = 1600.0f;  // ~45 deg/s @ 4:1 (~30 RPM motor)
+constexpr float SHLD_MAX_VEL_SPS   = 1420.0f;  // ~40 deg/s @ 4:1 (~26.6 RPM motor)
+constexpr float ELBW_MAX_VEL_SPS   = 1780.0f;  // ~50 deg/s @ 4:1 (~33.4 RPM motor)
+constexpr float MIN_START_VEL_SPS  = 60.0f;
 
 // Servo LEDC setup (channel 4 so drive 0..3 stay isolated)
 constexpr uint8_t  SERVO_LEDC_RES_BITS = 14;
@@ -49,11 +49,11 @@ constexpr float    LIN_DEFAULT_STEP_MM     = 4.0f;
 constexpr float    LIN_MIN_STEP_MM         = 2.0f;
 constexpr float    LIN_MAX_STEP_MM         = 20.0f;
 constexpr float    LIN_RW_MIN_SAFE_MM      = 15.0f;
-constexpr float    LIN_DW_MIN_SAFE_MM      = ARM_DW_MIN_MM;  // |600 - 300| + 1 = 301 mm
+constexpr float    LIN_DW_MIN_SAFE_MM      = ARM_DW_MIN_MM;  // |350 - 300| + 1 = 51 mm
 constexpr float    LIN_MAX_JOINT_JUMP_DEG  = 12.0f;   // Anti-singularity jump guard
 constexpr float    LIN_BRANCH_EPS          = 0.05f;
-constexpr float    LIN_MIN_VEL_SPS         = 160.0f;
-constexpr float    LIN_ACCEL_MULT          = 4.0f;
+constexpr float    LIN_MIN_VEL_SPS         = 80.0f;
+constexpr float    LIN_ACCEL_MULT          = 1.8f;
 
 // Z +25 mm vertical unhook lift fallback candidates
 constexpr float    LIFT_Z_CANDIDATES_MM[] = { ARM_LIFT_Z_MM, 20.0f, 15.0f };
@@ -62,9 +62,9 @@ constexpr float    LIFT_Z_CANDIDATES_MM[] = { ARM_LIFT_Z_MM, 20.0f, 15.0f };
 constexpr int8_t   HOME_DIR[ARM_JOINT_COUNT]        = { -1, +1, -1 };
 constexpr float    HOME_REF_DEG[ARM_JOINT_COUNT]    = { HOME_BASE_DEG, HOME_SHLD_DEG, HOME_ELBW_DEG };
 constexpr float    HOME_SEARCH_DEG[ARM_JOINT_COUNT] = { 400.0f, 220.0f, 220.0f };
-constexpr uint16_t HOME_FAST_SPEED_PCT              = 35U;
-constexpr uint16_t HOME_BACKOFF_SPEED_PCT           = 25U;
-constexpr uint16_t HOME_SLOW_SPEED_PCT              = 15U;
+constexpr uint16_t HOME_FAST_SPEED_PCT              = 45U;
+constexpr uint16_t HOME_BACKOFF_SPEED_PCT           = 30U;
+constexpr uint16_t HOME_SLOW_SPEED_PCT              = 20U;
 constexpr float    HOME_BACKOFF_DEG                 = 3.0f;
 constexpr float    HOME_MAX_BACKOFF_DEG             = 10.0f;
 constexpr float    HOME_PRE_STAGE_SHLD_DEG          = 30.0f;
@@ -99,9 +99,9 @@ struct StepAxis {
 };
 
 StepAxis s_axes[ARM_JOINT_COUNT] = {
-    {PIN_BASE_STEP, PIN_BASE_DIR, BASE_DIR_INVERT, BASE_STEPS_PER_DEG, BASE_MAX_VEL_SPS, BASE_SOFT_MIN_DEG, BASE_SOFT_MAX_DEG, 0, 0, 0.0f, 1600.0f, 6400.0f, 0, 0, 0},
-    {PIN_SHLD_STEP, PIN_SHLD_DIR, SHLD_DIR_INVERT, SHLD_STEPS_PER_DEG, SHLD_MAX_VEL_SPS, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 0},
-    {PIN_ELBW_STEP, PIN_ELBW_DIR, ELBW_DIR_INVERT, ELBW_STEPS_PER_DEG, ELBW_MAX_VEL_SPS, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG, 0, 0, 0.0f, 3200.0f, 12800.0f, 0, 0, 0},
+    {PIN_BASE_STEP, PIN_BASE_DIR, BASE_DIR_INVERT, BASE_STEPS_PER_DEG, BASE_MAX_VEL_SPS, BASE_SOFT_MIN_DEG, BASE_SOFT_MAX_DEG, 0, 0, 0.0f, 800.0f, 1200.0f, 0, 0, 0},
+    {PIN_SHLD_STEP, PIN_SHLD_DIR, SHLD_DIR_INVERT, SHLD_STEPS_PER_DEG, SHLD_MAX_VEL_SPS, SHLD_SOFT_MIN_DEG, SHLD_SOFT_MAX_DEG, 0, 0, 0.0f, 710.0f, 1065.0f, 0, 0, 0},
+    {PIN_ELBW_STEP, PIN_ELBW_DIR, ELBW_DIR_INVERT, ELBW_STEPS_PER_DEG, ELBW_MAX_VEL_SPS, ELBW_SOFT_MIN_DEG, ELBW_SOFT_MAX_DEG, 0, 0, 0.0f, 890.0f, 1335.0f, 0, 0, 0},
 };
 
 bool s_stepEnabled = false;
@@ -251,7 +251,7 @@ void configureAxisSpeed(uint8_t idx, uint16_t speedPct) {
   StepAxis& ax = s_axes[idx];
   const float pct = clampFloat(static_cast<float>(speedPct), 10.0f, 100.0f) / 100.0f;
   ax.maxVelSps     = ax.maxVelCap * pct;
-  ax.accelSps2     = ax.maxVelSps * 4.0f;
+  ax.accelSps2     = ax.maxVelSps * 1.5f;  // Smooth 0.67s ramp to prevent step loss on GT2 ~4:1
   ax.lastVelCalcUs = micros();
 }
 

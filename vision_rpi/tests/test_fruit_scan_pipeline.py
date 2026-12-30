@@ -181,7 +181,7 @@ class TestCameraPoseAndStepProtocol(unittest.TestCase):
     def test_detach_workspace_high_and_low_fruit(self) -> None:
         from vision_config import check_clamshell_detach_workspace
 
-        ok_hi, _, rz_hi = check_clamshell_detach_workspace((550.0, 125.0, 750.0))
+        ok_hi, _, rz_hi = check_clamshell_detach_workspace((450.0, 125.0, 650.0))
         self.assertTrue(ok_hi)
         self.assertEqual(rz_hi, (-30.0, -55.0))
 

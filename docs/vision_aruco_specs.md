@@ -39,7 +39,7 @@ Tài liệu chuẩn hóa quy ước hệ trục Eye-to-Hand, thông số **ArUco
   - `+Z_robot`: Hướng thẳng đứng lên trên.
 - **Vị trí gắn cố định theo CAD v2 (`cad/scripts/inv_build_assembly_v2.py` — *sẽ đồng bộ lại sau đợt thu nhỏ `merging.iam`*):**
   - Camera `Logitech C930e/C930c`: `(0.0, +155.0, 1209.0)` mm (cao **`+1000 mm`** so với khớp đế $\theta_1$ tại `Z = 209 mm`), lắp xoay dọc Portrait (`CAM_DEFAULT_PORTRAIT_ROTATION = "90_cw"`, tương thích xoay `"90_ccw"`). Khi test camera đặt ngang trên bàn, giữ `CAM_PORTRAIT_ROTATION = "none"`.
-  - Gốc khớp đế xoay $\theta_1$ cánh tay `EEZYbotARM MK2` (theo bảng D-H mới `30/12/2026`): `(0.0, +125.0, 209.0)` mm trên mặt sàn tầng 2 `merging.iam` (`Z_deck = 209 mm`). Thông số D-H thực tế: **`l1 = 70 mm, l2 = 85 mm, l3 = 600 mm, l4 = 300 mm, l5 = 100 mm`** (`ARM_L_GRIP_MM = 0 mm` đã gộp trong `l1, l5`, khớp vai tại `Z = 209 + 85 = 294 mm`, `R_w_max = 837.0 mm`, `d_w_min = 301.0 mm`).
+  - Gốc khớp đế xoay $\theta_1$ cánh tay `EEZYbotARM MK2` (theo bảng D-H mới `30/12/2026`): `(0.0, +125.0, 209.0)` mm trên mặt sàn tầng 2 `merging.iam` (`Z_deck = 209 mm`). Thông số D-H thực tế: **`l1 = 70 mm, l2 = 85 mm, l3 = 350 mm, l4 = 300 mm, l5 = 100 mm`** (`ARM_L_GRIP_MM = 0 mm` đã gộp trong `l1, l5`, khớp vai tại `Z = 209 + 85 = 294 mm`, `R_w_max = 604.5 mm`, `d_w_min = 51.0 mm`).
 - **Ma trận xoay danh định Camera OpenCV → Robot Base (khi ảnh đã dựng đứng):**
   - `+X_cv` (phải ảnh) → `-Y_robot`
   - `+Y_cv` (xuống ảnh) → `-Z_robot`
@@ -52,8 +52,8 @@ Tài liệu chuẩn hóa quy ước hệ trục Eye-to-Hand, thông số **ArUco
 
 ## 3. Kiểm tra Tầm với & Soft Limits MK2 (`check_arm_workspace`, `solve_arm_ik_mk2`, `solve_arm_fk_mk2`)
 - **Thông số động học D-H mới (`30/12/2026`, đồng bộ với `firmware_esp32/include/arm_actuators.h` & `scripts/generate_kinematics_docx.py`):**
-  - `ARM_DH_L1_MM = 70.0`, `ARM_DH_L2_MM = 85.0`, `ARM_L1_MM = 600.0` (`l3`), `ARM_L2_MM = 300.0` (`l4`), `ARM_DH_L5_MM = 100.0` (`l5`), `ARM_L_GRIP_MM = 0.0`.
-  - `ARM_RW_MAX_MM = 837.0` (`0.93 × (600 + 300)`), `ARM_DW_MIN_MM = 301.0` (`|600 - 300| + 1`), `ARM_RW_MIN_MM = 105.0` (`> l5 = 100 mm`).
+  - `ARM_DH_L1_MM = 70.0`, `ARM_DH_L2_MM = 85.0`, `ARM_L1_MM = 350.0` (`l3`), `ARM_L2_MM = 300.0` (`l4`), `ARM_DH_L5_MM = 100.0` (`l5`), `ARM_L_GRIP_MM = 0.0`.
+  - `ARM_RW_MAX_MM = 604.5` (`0.93 × (350 + 300)`), `ARM_DW_MIN_MM = 51.0` (`|350 - 300| + 1`), `ARM_RW_MIN_MM = 105.0` (`> l5 = 100 mm`).
   - `ARM_LIFT_Z_MM = 25.0` (bước bắt buộc nhấc thẳng trục Z `+2,5 cm` tháo móc trước khi xoay đế).
   - `ARM_Z_MIN_ROBOT_MM = 180.0`, `ARM_Z_MAX_ROBOT_MM = 1250.0`.
   - **Homing đế xoay & Soft Limits khớp:** `HOME_BASE_DEG = -90.0°` (chạm công tắc `KW12-3` hướng ra phía ngoài xe; quay **`+90° CCW`** sẽ hướng thẳng **`0°`** vào phía cây `+X`), `SAFE_FOLD_BASE_DEG = -85.0°` (lùi `+5°` CCW để nhả công tắc), `θ_base ∈ [-92°, +200°]`, `θ_sh ∈ [-36°, +140°]`, `θ_fa ∈ [-115°, +70°]` (góc tuyệt đối cẳng tay MK2 `θ2 + θ3`), góc khuỷu trong `∈ [28°, 155°]`.

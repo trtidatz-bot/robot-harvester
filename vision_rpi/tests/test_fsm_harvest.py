@@ -326,7 +326,7 @@ class TestHarvestFsm(unittest.TestCase):
         self.assertEqual(SAFE_FOLD_BASE_DEG, -85.0)
         self.assertEqual(ARM_THETA_BASE_LIM, (-92.0, 200.0))
         self.assertEqual(TREE_STOP_FINAL_OFFSET_MM, -125.0)
-        aim = (550.0, 125.0, 680.0)
+        aim = (500.0, 125.0, 600.0)
         p_pre = compute_pre_approach_robot_mm(aim, ARM_ORIGIN_ROBOT_MM, 70.0)
         ik_aim = solve_arm_ik_mk2(aim, arm_origin_robot_mm=ARM_ORIGIN_ROBOT_MM)
         ik_pre = solve_arm_ik_mk2(p_pre, arm_origin_robot_mm=ARM_ORIGIN_ROBOT_MM)

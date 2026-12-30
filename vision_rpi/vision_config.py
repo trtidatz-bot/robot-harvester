@@ -287,12 +287,12 @@ CAM_POS_ROBOT_MM: tuple[float, float, float] = (0.0, 155.0, 1209.0)    # +1000 m
 
 ARM_DH_L1_MM: float = 70.0    # D-H l1
 ARM_DH_L2_MM: float = 85.0    # D-H l2 (theta1 -> shoulder theta2)
-ARM_L1_MM: float = 600.0      # D-H l3 upper arm
+ARM_L1_MM: float = 350.0      # D-H l3 upper arm
 ARM_L2_MM: float = 300.0      # D-H l4 forearm
 ARM_DH_L5_MM: float = 100.0   # D-H l5 lateral offset
 ARM_L_GRIP_MM: float = 0.0    # Đã gộp vào bảng D-H (l1, l5)
-ARM_RW_MAX_MM: float = 837.0  # 0.93 * (600 + 300)
-ARM_DW_MIN_MM: float = 301.0  # |600 - 300| + 1
+ARM_RW_MAX_MM: float = 604.5  # 0.93 * (350 + 300)
+ARM_DW_MIN_MM: float = 51.0   # |350 - 300| + 1
 ARM_RW_MIN_MM: float = 105.0  # > l5 = 100 mm
 ARM_LIFT_Z_MM: float = 25.0
 ARM_Z_MIN_ROBOT_MM: float = 180.0
@@ -1193,7 +1193,7 @@ def solve_arm_ik_mk2(
     p_robot_mm: tuple[float, float, float] | np.ndarray,
     arm_origin_robot_mm: tuple[float, float, float] = ARM_ORIGIN_ROBOT_MM,
 ) -> ArmIKSolution:
-    """Giải động học ngược dạng đóng theo bảng D-H mới (l1=70, l2=85, l3=600, l4=300, l5=100 mm).
+    """Giải động học ngược dạng đóng theo bảng D-H mới (l1=70, l2=85, l3=350, l4=300, l5=100 mm).
 
     - Góc đế `theta_base_deg`: 0° hướng vào cây (+X), dương quay CCW nhìn từ trên xuống,
       Home KW12-3 tại -90° (hướng ra phía ngoài xe; quay +90° CCW -> 0°).

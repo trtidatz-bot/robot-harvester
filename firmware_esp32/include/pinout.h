@@ -86,6 +86,12 @@ constexpr bool     BASE_DIR_INVERT          = false;
 constexpr bool     SHLD_DIR_INVERT          = true;
 constexpr bool     ELBW_DIR_INVERT          = true;
 
+// --- Arm GT2 Belt Gear Ratios (measured ~OD 54mm / ~OD 15mm => 80T:20T = 4.0:1 nominal) ---
+// Tune if actual 90 deg jog differs (e.g. 3.6f for 54/15 tooth OD, 4.25f for 85T:20T, 14.0f for planetary 1:14).
+constexpr float    BASE_GEAR_RATIO          = 4.0f;
+constexpr float    SHLD_GEAR_RATIO          = 4.0f;
+constexpr float    ELBW_GEAR_RATIO          = 4.0f;
+
 constexpr uint32_t UART1_BAUD               = 115200UL;
 constexpr uint32_t UART_LINK_TIMEOUT_MS     = 3000UL;
 constexpr uint32_t UART_ACK_TIMEOUT_MS      = 100UL;

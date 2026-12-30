@@ -10,12 +10,12 @@
 // ============================================================================
 constexpr float ARM_DH_L1_MM       =  70.0f;  // D-H l1 offset along X
 constexpr float ARM_DH_L2_MM       =  85.0f;  // D-H l2 height (Base theta1 -> Shoulder theta2)
-constexpr float ARM_L1_MM          = 600.0f;  // D-H l3 upper arm
+constexpr float ARM_L1_MM          = 350.0f;  // D-H l3 upper arm
 constexpr float ARM_L2_MM          = 300.0f;  // D-H l4 forearm
 constexpr float ARM_DH_L5_MM       = 100.0f;  // D-H l5 lateral offset
 constexpr float ARM_L_GRIP_MM      =   0.0f;  // Merged into D-H (l1, l5)
-constexpr float ARM_RW_MAX_MM      = 837.0f;  // 0.93 * (600 + 300)
-constexpr float ARM_DW_MIN_MM      = 301.0f;  // |600 - 300| + 1
+constexpr float ARM_RW_MAX_MM      = 604.5f;  // 0.93 * (350 + 300)
+constexpr float ARM_DW_MIN_MM      =  51.0f;  // |350 - 300| + 1
 constexpr float ARM_RW_MIN_MM      = 105.0f;  // > l5 = 100 mm
 constexpr float ARM_LIFT_Z_MM      =  25.0f;
 
