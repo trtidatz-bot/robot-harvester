@@ -816,6 +816,14 @@
       setArmMsg("Đã chép góc hiện tại vào 3 ô nhập.", "ok");
     }
 
+    function formatArmFetchErr(endpoint, err) {
+      let msg = "Lỗi gọi " + endpoint + ": " + err;
+      if (err && err.name === "TypeError") {
+        msg += " (Mất kết nối tạm tới RPi — thử lại hoặc mở trực tiếp bằng IP http://172.20.10.3:5000/)";
+      }
+      return msg;
+    }
+
     async function triggerArmHomeAction(action) {
       const labels = {
         0: "Home All + Gập",
@@ -850,7 +858,7 @@
         setArmMsg("Hoàn tất: " + lbl + pos, "ok");
         pollSensors();
       } catch (e) {
-        setArmMsg("Lỗi gọi /api/arm/home: " + e, "err");
+        setArmMsg(formatArmFetchErr("/api/arm/home", e), "err");
       } finally {
         endArmCmd();
       }
@@ -879,7 +887,7 @@
         setArmMsg("Đã tới [" + tgt.map(function(v) { return Number(v).toFixed(1) + "\u00B0"; }).join(", ") + "]" + tag + ".", "ok");
         pollSensors();
       } catch (e) {
-        setArmMsg("Lỗi gọi /api/arm/move: " + e, "err");
+        setArmMsg(formatArmFetchErr("/api/arm/move", e), "err");
       } finally {
         endArmCmd();
       }
@@ -908,7 +916,7 @@
         setArmMsg("Đã di chuyển tới góc mục tiêu | khuỷu trong " + Number(data.elbow_interior_deg ?? 0).toFixed(1) + "\u00B0.", "ok");
         pollSensors();
       } catch (e) {
-        setArmMsg("Lỗi gọi /api/arm/move: " + e, "err");
+        setArmMsg(formatArmFetchErr("/api/arm/move", e), "err");
       } finally {
         endArmCmd();
       }
@@ -951,7 +959,7 @@
         setArmMsg("Hoàn tất lệnh kẹp [" + action + "] (yêu cầu " + angleDeg + "\u00B0" + gripActual + ").", "ok");
         pollSensors();
       } catch (e) {
-        setArmMsg("Lỗi gọi /api/arm/gripper: " + e, "err");
+        setArmMsg(formatArmFetchErr("/api/arm/gripper", e), "err");
       } finally {
         endArmCmd();
       }
@@ -1550,7 +1558,7 @@
       if (document.hidden || sensorsInFlight) return;
       sensorsInFlight = true;
       try {
-        const res = await fetchWithTimeout("/api/sensors", { cache: "no-store" }, 1500);
+        const res = await fetchWithTimeout("/api/sensors", { cache: "no-store" }, 3000);
         if (!res.ok) return;
         const s = await res.json();
         const saf = s.safety || {}, cfg = s.drive_config || {}, imu = s.imu_odom;
@@ -1609,7 +1617,7 @@
       if (document.hidden || statusInFlight) return;
       statusInFlight = true;
       try {
-        const res = await fetchWithTimeout("/api/status", { cache: "no-store" }, 1500);
+        const res = await fetchWithTimeout("/api/status", { cache: "no-store" }, 3000);
         if (!res.ok) return;
         const d = await res.json();
         const c1 = d.cam_main || {}, c2 = d.cam_tree || {}, u = d.uart || {};
@@ -1676,7 +1684,7 @@
       if (document.hidden || fsmInFlight) return;
       fsmInFlight = true;
       try {
-        const res = await fetchWithTimeout("/api/fsm/status", { cache: "no-store" }, 1500);
+        const res = await fetchWithTimeout("/api/fsm/status", { cache: "no-store" }, 3000);
         if (!res.ok) return;
         const f = await res.json();
         const badge = document.getElementById("b-fsm-badge");
@@ -1735,7 +1743,7 @@
     pollFsmStatus();
     requestAnimationFrame(renderImu3D);
     setInterval(pollStatus, 1000);
-    setInterval(pollSensors, 200);
+    setInterval(pollSensors, 400);
     setInterval(pollGitStatus, 15000);
     setInterval(pollFsmStatus, 1500);
   </script>

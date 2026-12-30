@@ -1223,6 +1223,117 @@ class TestWebSensorsAndDriveLockout(unittest.TestCase):
             rx_thread.join(timeout=1.0)
             server.stop()
 
+    def test_http11_keepalive_backlog_and_500_json_guard(self) -> None:
+        import http.client
+        from camera_stream import MJPEGStreamServer, ThreadedHTTPServer
+        from uart_health import (
+            EspTelemetryPayload,
+            ImuOdomFlags,
+            ImuOdomPayload,
+            MsgType,
+            UartHealthReporter,
+            pack_esp_telemetry,
+            pack_frame,
+            pack_imu_odom,
+        )
+
+        self.assertGreaterEqual(ThreadedHTTPServer.request_queue_size, 64)
+
+        reporter = UartHealthReporter(port="COM_NONE")
+        reporter.process_rx_bytes(
+            pack_frame(
+                1,
+                MsgType.MSG_ESP_TELEMETRY,
+                pack_esp_telemetry(EspTelemetryPayload(match_active=0)),
+            )
+        )
+        reporter.process_rx_bytes(
+            pack_frame(
+                2,
+                MsgType.MSG_IMU_ODOM,
+                pack_imu_odom(ImuOdomPayload(flags=int(ImuOdomFlags.IMU_OK))),
+            )
+        )
+
+        server = MJPEGStreamServer(host="127.0.0.1", port=0, uart_reporter=reporter)
+        server.start()
+        conn = None
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", server.port, timeout=3.0)
+
+            conn.request("GET", "/api/sensors")
+            r1 = conn.getresponse()
+            body1 = r1.read()
+            self.assertEqual(r1.status, 200)
+            self.assertEqual(r1.version, 11)
+            self.assertIsNotNone(r1.getheader("Content-Length"))
+            sock_id_1 = id(conn.sock)
+            self.assertTrue(json.loads(body1.decode("utf-8"))["arm"]["connected"])
+
+            conn.request("GET", "/api/status")
+            r2 = conn.getresponse()
+            r2.read()
+            self.assertEqual(r2.status, 200)
+            self.assertEqual(r2.version, 11)
+            self.assertIsNotNone(r2.getheader("Content-Length"))
+            self.assertEqual(id(conn.sock), sock_id_1)
+
+            post_body = json.dumps({"delta_base_deg": 0})
+            conn.request(
+                "POST",
+                "/api/arm/move",
+                body=post_body,
+                headers={"Content-Type": "application/json"},
+            )
+            r3 = conn.getresponse()
+            body3 = r3.read()
+            self.assertEqual(r3.status, 409)
+            self.assertEqual(r3.version, 11)
+            self.assertIsNotNone(r3.getheader("Content-Length"))
+            self.assertEqual(id(conn.sock), sock_id_1)
+            self.assertFalse(json.loads(body3.decode("utf-8"))["ok"])
+
+            # /video_feed phải trả Connection: close để không giữ Keep-Alive
+            server.buffer.update(b"\xff\xd8\xff\xd9")
+            conn_vid = http.client.HTTPConnection("127.0.0.1", server.port, timeout=3.0)
+            try:
+                conn_vid.request("GET", "/video_feed")
+                rv = conn_vid.getresponse()
+                self.assertEqual(rv.status, 200)
+                self.assertEqual((rv.getheader("Connection") or "").lower(), "close")
+            finally:
+                conn_vid.close()
+        finally:
+            if conn is not None:
+                conn.close()
+            server.stop()
+
+        # Ngoại lệ nội bộ trong sensors_provider phải trả HTTP 500 JSON thay vì đóng socket rỗng
+        def _boom() -> dict:
+            raise RuntimeError("boom-test-error")
+
+        err_server = MJPEGStreamServer(host="127.0.0.1", port=0, sensors_provider=_boom)
+        err_server.start()
+        try:
+            code, err_data = self._http_post_json(f"http://127.0.0.1:{err_server.port}/api/arm/move", {})
+            self.assertEqual(code, 500)
+            self.assertFalse(err_data["ok"])
+            self.assertIn("boom-test-error", err_data["error"])
+
+            c_get = http.client.HTTPConnection("127.0.0.1", err_server.port, timeout=3.0)
+            try:
+                c_get.request("GET", "/api/sensors")
+                rg = c_get.getresponse()
+                g_body = rg.read()
+                self.assertEqual(rg.status, 500)
+                g_json = json.loads(g_body.decode("utf-8"))
+                self.assertFalse(g_json["ok"])
+                self.assertIn("boom-test-error", g_json["error"])
+            finally:
+                c_get.close()
+        finally:
+            err_server.stop()
+
 
 if __name__ == "__main__":
     unittest.main()

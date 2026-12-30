@@ -25,6 +25,7 @@ import subprocess
 import sys
 import threading
 import time
+import traceback
 import unicodedata
 import zipfile
 from dataclasses import asdict
@@ -1049,6 +1050,22 @@ class FrameBuffer:
 class ThreadedHTTPServer(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 64
+
+    def handle_error(self, request, client_address) -> None:
+        exc = sys.exc_info()[1]
+        if isinstance(
+            exc,
+            (
+                ConnectionResetError,
+                BrokenPipeError,
+                ConnectionAbortedError,
+                TimeoutError,
+                socket.timeout,
+            ),
+        ):
+            return
+        super().handle_error(request, client_address)
 
 
 class DualStackHTTPServer(ThreadedHTTPServer):
@@ -1117,7 +1134,7 @@ class LiveYoloOverlayWorker:
         match_locked_provider: Callable[[], bool] = lambda: False,
         has_clients_provider: Callable[[], bool] = lambda: True,
         is_still_locked_provider: Callable[[], bool] = lambda: False,
-        min_interval_s: float = 0.05,
+        min_interval_s: float = 0.75,
         max_age_s: float = 4.0,
         enabled: bool = True,
     ) -> None:
@@ -1756,6 +1773,27 @@ def _make_handler(
     )
 
     class StreamRequestHandler(http.server.BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def setup(self) -> None:
+            super().setup()
+            try:
+                self.connection.settimeout(15.0)
+            except OSError:
+                pass
+
+        def handle_one_request(self) -> None:
+            try:
+                super().handle_one_request()
+            except (
+                socket.timeout,
+                TimeoutError,
+                ConnectionResetError,
+                BrokenPipeError,
+                ConnectionAbortedError,
+            ):
+                self.close_connection = True
+
         def _get_sensors(self) -> dict[str, Any]:
             return (
                 sensors_provider()
@@ -1792,6 +1830,26 @@ def _make_handler(
             return parsed
 
         def do_GET(self) -> None:
+            try:
+                self._dispatch_get()
+            except (
+                BrokenPipeError,
+                ConnectionResetError,
+                ConnectionAbortedError,
+                TimeoutError,
+                socket.timeout,
+            ):
+                self.close_connection = True
+            except Exception as exc:
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                self.close_connection = True
+                try:
+                    self._serve_json(500, {"ok": False, "error": f"Lỗi nội bộ RPi server: {exc}"})
+                except Exception:
+                    pass
+
+        def _dispatch_get(self) -> None:
             parsed = urlparse(self.path)
             path, query = parsed.path, parse_qs(parsed.query)
             if path == "/":
@@ -1892,6 +1950,26 @@ def _make_handler(
                 self.send_error(404, "Not Found")
 
         def do_POST(self) -> None:
+            try:
+                self._dispatch_post()
+            except (
+                BrokenPipeError,
+                ConnectionResetError,
+                ConnectionAbortedError,
+                TimeoutError,
+                socket.timeout,
+            ):
+                self.close_connection = True
+            except Exception as exc:
+                traceback.print_exc(file=sys.stderr)
+                sys.stderr.flush()
+                self.close_connection = True
+                try:
+                    self._serve_json(500, {"ok": False, "error": f"Lỗi nội bộ RPi server: {exc}"})
+                except Exception:
+                    pass
+
+        def _dispatch_post(self) -> None:
             path = urlparse(self.path).path
             if path not in (
                 "/api/drive/config",
@@ -2603,7 +2681,13 @@ def _make_handler(
             )
 
         def _serve_mjpeg(self, target_buffer: FrameBuffer) -> None:
+            self.close_connection = True
+            try:
+                self.connection.settimeout(5.0)
+            except OSError:
+                pass
             self.send_response(200)
+            self.send_header("Connection", "close")
             self.send_header("Age", "0")
             self.send_header("Cache-Control", "no-store, no-cache, must-revalidate, max-age=0")
             self.send_header("Pragma", "no-cache")
